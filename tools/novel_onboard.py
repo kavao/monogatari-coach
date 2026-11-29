@@ -192,11 +192,15 @@ def main(argv: list[str] | None = None) -> int:
     try:
         actions = bootstrap_novel(novel_dir, root)
         if is_new_target:
+            novel_parsed = parse_folder_name(novel_dir.name)
+            if novel_parsed is None:
+                print(f"error: 作品フォルダ名の規則外です: {novel_dir.name!r}", file=sys.stderr)
+                return 2
             actions.extend(
                 initialize_new_layers(
                     novel_dir,
                     novel_code,
-                    parse_folder_name(novel_dir.name).title,
+                    novel_parsed.title,
                     metron=args.metron,
                     chronos=args.chronos,
                 )

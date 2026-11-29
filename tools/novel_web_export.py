@@ -21,6 +21,7 @@ import argparse
 from datetime import datetime
 import json
 from pathlib import Path
+from typing import Any
 import shutil
 import sys
 
@@ -38,7 +39,7 @@ def export_work(
     overwrite: bool = False,
     dry_run: bool = False,
     now: datetime | None = None,
-) -> dict[str, object]:
+) -> dict[str, Any]:
     """作品の本文を印なしで `_novel_text_re/` へ書き出す。結果を辞書で返す。"""
 
     source_dir = work / "_novel_text"
