@@ -942,7 +942,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "list":
             code = None
             if args.target:
-                code = nca.parse_folder_name(resolve_work(args.target, novels_root).name).code
+                target_work = resolve_work(args.target, novels_root)
+                target_parsed = nca.parse_folder_name(target_work.name)
+                if target_parsed is None:
+                    raise BranchError("BAD_NAME", f"作品フォルダ名の規則外です: {target_work.name!r}")
+                code = target_parsed.code
             rows = list_branches(novels_root, code)
             if args.json:
                 print(json.dumps(rows, ensure_ascii=False, indent=2))

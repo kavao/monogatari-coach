@@ -292,9 +292,11 @@ def cmd_append(args: argparse.Namespace) -> int:
         if result.get("quarantined") or result.get("deleted") or result.get("errors"):
             now = datetime.now()
             year, month = parse_year_month(args.year_month) or (now.year, now.month)
+            error_list = result.get("errors")
+            error_count = len(error_list) if isinstance(error_list, list) else 0
             message = (
                 f"一時物の自動整理: 退避{result.get('quarantined', 0)}件、"
-                f"削除{result.get('deleted', 0)}件、失敗{len(result.get('errors', []))}件。"
+                f"削除{result.get('deleted', 0)}件、失敗{error_count}件。"
                 "記録: _workingspace/tmp/_quarantine/.maintenance.jsonl"
             )
             append_entry(message, target=MonthlyTarget.AUDIT, file_year=year,

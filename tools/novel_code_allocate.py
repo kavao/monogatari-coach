@@ -291,7 +291,7 @@ def verify_work_dir(work: Path) -> dict[str, Any]:
                 issues.append(
                     f"branch_reason が未知の値です（revision / compare）: {branch_reason!r}"
                 )
-            trunks = find_trunk_folders(work.parent, folder_code)
+            trunks = find_trunk_folders(work.parent, parsed.code)
             parent_folders = [t.name for t in trunks]
             if not trunks:
                 issues.append(

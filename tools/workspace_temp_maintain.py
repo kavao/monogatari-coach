@@ -87,7 +87,7 @@ def read_checkpoint(path: Path) -> datetime | None:
         if last.tzinfo is None or last.utcoffset() is None:
             raise ValueError('日時にタイムゾーンがありません')
         # Reject values whose interval cannot be calculated.
-        last + INTERVAL
+        _ = last + INTERVAL
         return last
     except UnsafeCheckpoint:
         raise
@@ -188,7 +188,9 @@ def maintain(root: Path, *, now: datetime | None = None, budget: float = 3.0) ->
             try:
                 item_id = fn()
                 event = {'at': now.isoformat(), 'action': action, 'path': path, 'id': item_id, 'ok': True}
-                result[action] = int(result[action]) + 1
+                current = result[action]
+                assert isinstance(current, int)
+                result[action] = current + 1
             except Exception as exc:
                 event = {'at': now.isoformat(), 'action': action, 'path': path, 'ok': False,
                          'error': f'{type(exc).__name__}: {exc}'}

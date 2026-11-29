@@ -276,7 +276,8 @@ def delete_item(root: Path, item_id: str, now: datetime, *, retry_fingerprint: s
                 raise ValueError("確認後に残存内容が変更されています")
             record["payload_fingerprint"] = current_fingerprint
             record["previous_error"] = record.pop("error", None)
-            record["retry_count"] = int(record.get("retry_count", 0)) + 1
+            retry_count = record.get("retry_count", 0)
+            record["retry_count"] = (int(retry_count) if isinstance(retry_count, (int, str)) else 0) + 1
         elif current_fingerprint != record.get("payload_fingerprint"):
             raise ValueError("退避後に内容が変更されています")
         record["state"] = "deleting"
