@@ -306,7 +306,37 @@ def load_selected_core(work_root: Path) -> list[dict[str, str]]:
     for relative_id, text in _selected_leaf_texts(work_root):
         for line in extract_core_lines(text):
             lines.append({**line, "source": relative_id})
-    return lines
+    return merge_core_sources(lines)
+
+
+def _core_source_name(relative_id: str) -> str:
+    name = relative_id.replace("\\", "/").rsplit("/", 1)[-1]
+    return name[:-3] if name.lower().endswith(".md") else name
+
+
+def merge_core_sources(lines: list[dict[str, str]]) -> list[dict[str, str]]:
+    """芯を持つ葉が複数のとき、同じ文の行は一つにまとめ、違う行には出どころの葉の名前を頭に付ける。
+
+    項の名前（label）は変えないので、Beat の core での選び分けはそのまま効く。葉が一つなら何もしない。
+    """
+    sources = list(dict.fromkeys(line.get("source", "") for line in lines))
+    if len(sources) < 2:
+        return list(lines)
+    seen_text: dict[str, int] = {}
+    for line in lines:
+        seen_text[line["text"]] = seen_text.get(line["text"], 0) + 1
+    out: list[dict[str, str]] = []
+    emitted: set[str] = set()
+    for line in lines:
+        text = line["text"]
+        if seen_text[text] > 1:
+            if text in emitted:
+                continue
+            emitted.add(text)
+            out.append(dict(line))
+            continue
+        out.append({**line, "text": f"[{_core_source_name(line.get('source', ''))}] {text}"})
+    return out
 
 
 def peek_model_calibrated(config_path: Path, model_id: str) -> bool:

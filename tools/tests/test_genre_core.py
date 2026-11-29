@@ -172,3 +172,42 @@ context_usage:
     chosen = select_core_lines(lines, ["主人公が自分以外の技術に驚いて見入る場面"])
     assert len(chosen) == 3
     assert [line["text"] for line in select_core_lines(lines, [])] == ["芯の使い方: 当たる項だけを使う。", "名前の無い行。どの Beat にも載る。"]
+
+
+def test_merge_core_sources_dedupes_shared_and_tags_others() -> None:
+    from writing_bridge.context_build import merge_core_sources
+
+    usage = {"label": "芯の使い方", "text": "芯の使い方: 当たる項だけを使う。"}
+    lines = [
+        {**usage, "source": "genre/romcom.md"},
+        {"label": "見せ場", "text": "見せ場: 二人の距離。", "source": "genre/romcom.md"},
+        {**usage, "source": "genre/human_drama.md"},
+        {"label": "見せ場", "text": "見せ場: 日常のズレ。", "source": "genre/human_drama.md"},
+    ]
+    merged = merge_core_sources(lines)
+    assert [line["text"] for line in merged] == [
+        "芯の使い方: 当たる項だけを使う。",
+        "[romcom] 見せ場: 二人の距離。",
+        "[human_drama] 見せ場: 日常のズレ。",
+    ]
+    assert [line["label"] for line in select_core_lines(merged, ["見せ場"])] == ["芯の使い方", "見せ場", "見せ場"]
+    single = [line for line in lines if line["source"] == "genre/romcom.md"]
+    assert merge_core_sources(single) == single
+
+
+def test_official_genre_leaves_have_core_with_always_labels() -> None:
+    names = [
+        "akuyaku_reijo", "dungeon", "human_drama", "inshu_mura", "isekai_modern_knowledge",
+        "pirate", "romcom", "sekaikei", "taisho_roman", "yaminabe_hybrid",
+    ]
+    usage_texts = set()
+    for name in names:
+        text = (ROOT / "_how_to.example" / "genre" / f"{name}.md").read_text(encoding="utf-8")
+        lines = extract_core_lines(text)
+        labels = [line["label"] for line in lines]
+        assert labels[0] == "芯の使い方" and labels[-1] == "避けること", name
+        assert "見せ場" in labels and all(labels), name
+        assert len(labels) == len(set(labels)), name
+        usage_texts.add(lines[0]["text"])
+    # 併用時に一つにまとまるよう、公式10葉の「芯の使い方」は同じ文にしておく
+    assert len(usage_texts) == 1
