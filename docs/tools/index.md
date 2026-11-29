@@ -694,7 +694,12 @@ uv run python tools/novel_meta_check.py migrate novels/NNN_作品名
 
 # 必要な節だけ足す（ほかの行は動かさない）
 uv run python tools/novel_meta_check.py ensure-section novels/NNN_作品名 evaluation-history
+
+# 新規作品の _meta.md を作る（既にあれば書き換えず、EXISTS と終了コード 3）
+uv run python tools/novel_meta_check.py init novels/NNN_作品名
 ```
+
+- `init` は雛形の説明文を写さず、必須の見出しと空欄の決まり文句だけで作ります。表現ミックスは `- **状態**: OFF` の一行なので、企画の Gate B でそのまま既定の重みを書き込めます。`novel_onboard.py` は新規フォルダでこれを自動で実行します。
 
 - 移す前に、次の3つを確かめます。どれかが満たせなければ、書かずに止まります。
   - 機械が読む記録（次回のタスク・章別文字数の表・評価履歴の表・出来事同期・goal の自動生成ブロック）が、移したあとも同じに取れる。

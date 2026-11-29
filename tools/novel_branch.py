@@ -436,10 +436,15 @@ def branch_config_text(text: str, *, branch: str, parent_digits: str, reason: st
     """基本情報表の novel_ID 行の直後へ branch / parent_ID / branch_reason を足す。"""
     if nca.read_table_value(text, nca.BRANCH_TABLE_RE) or nca.read_table_value(text, nca.PARENT_ID_TABLE_RE):
         raise BranchError("CONFIG_HAS_BRANCH", "元の config.md にすでに branch / parent_ID 行があります")
+    newline = "\r\n" if "\r\n" in text else "\n"
+    # 新規作品の印（META_FORM）は枝へ引き継がない。枝の作成は新規起こしではない
+    # （計画 _workingspace/plans/20261129_meta-scaffold-gate.md 3.4。作者が求めたときだけ付ける）。
+    from novel_meta_check import strip_meta_form_text
+
+    text = strip_meta_form_text(text)
     m = nca.NOVEL_ID_TABLE_RE.search(text)
     if not m:
         raise BranchError("CONFIG_NO_ID", "config.md に | novel_ID | NNN | 行がありません")
-    newline = "\r\n" if "\r\n" in text else "\n"
     rows = (
         f"| branch | {branch} |{newline}"
         f"| parent_ID | {parent_digits} |{newline}"

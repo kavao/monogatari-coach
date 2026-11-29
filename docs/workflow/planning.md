@@ -174,13 +174,17 @@ uv run python tools/novel_scaffold.py novels/NNN_作品名
 
 ```bash
 uv run python tools/novel_character_md_check.py novels/NNN_作品名 --profile plan
-uv run python tools/novel_project_check.py novels/NNN_作品名
+
+# 新規作品の Gate A（_meta.md の形も確かめる）
+uv run python tools/novel_project_check.py novels/NNN_作品名 --new-work
 
 # METRON / CHRONOS が ON の作品で保存先も確認する
 uv run python tools/novel_project_check.py novels/NNN_作品名 --check-inspection-layers
 ```
 
 新規は採番から、既存作品の企画再開では再採番しません。合否はコマンドの終了コードを正とし、実行した各 `novel_project_check.py` の終了コードを報告します。
+
+`_meta.md` は `novel_onboard.py` が必須の見出しをそろえて作ります（オンボーディングを通らずに作ったフォルダは `uv run python tools/novel_meta_check.py init novels/NNN_作品名`）。Monogatari Coach はそれに書き足し、一から書きません。新規作品の Gate A では `--new-work` を付けます。`_meta.md` に必須の見出しが欠けている・見出しが重複しているときは終了コード 1 で止まり、直し方として `novel_meta_check.py migrate --dry-run` を案内します。通ると `config.md` の「## 基本情報」表に `| META_FORM | REQUIRED |` が付き、以後は `--new-work` なしの確認でも形を確かめます。この印の無い既存作品は止まらず、形が古いときに案内（INFO）が出るだけです。改訂枝には印を引き継ぎません。
 
 既存作品の企画を始める・再開する場合も、Monogatari Coach は不足ファイルだけを補い、その作品の Gate A を確認します。`config.md` が欠けていればフォルダ名の番号を `novel_ID` に使い、METRON / CHRONOS はユーザーの確認があるまで OFF のままにします。本文の続きにはこの不足確認を適用しません。
 

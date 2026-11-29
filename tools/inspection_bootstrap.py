@@ -129,7 +129,9 @@ def initial_config_text(
         f"| CHRONOS | {chronos_value} |\n"
         f"| AUDIT_LOG | {audit_value} |\n"
         # 章末ステータス（CHAPTER_STATUS）。新規作品の既定は SYNOPSIS（設計・あらすじの章末だけ）。
-        "| CHAPTER_STATUS | SYNOPSIS |\n\n"
+        "| CHAPTER_STATUS | SYNOPSIS |\n"
+        # 新規作品の印。_meta.md の形（必須見出し・重複なし）を novel_project_check が毎回確かめる。
+        "| META_FORM | REQUIRED |\n\n"
         "## ステータス\n\n"
         "- 企画書: 未着手\n"
         "- 設計書: 未着手\n"

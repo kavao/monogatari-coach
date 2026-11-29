@@ -30,6 +30,7 @@ if str(_TOOLS_DIR) not in sys.path:
 
 from novel_code_allocate import parse_folder_name, scan_novels  # noqa: E402
 from novel_scaffold import bootstrap_novel   # noqa: E402
+from novel_meta_check import MetaError, create_initial_meta  # noqa: E402
 from inspection_bootstrap import (          # noqa: E402
     InspectionBootstrapError,
     decision_label,
@@ -168,7 +169,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.dry_run:
         if is_new_target:
-            print("  作成予定: config.md（検査レイヤ設定）、_work/metron/・chronos/（ON の場合）")
+            print("  作成予定: config.md（検査レイヤ設定・META_FORM の印）、_meta.md（必須見出しのそろった形）、_work/metron/・chronos/（ON の場合）")
         else:
             print("  既存フォルダ: config.md と検査レイヤ設定は変更しません。")
         print(f"\n  [dry-run] 上記フォルダを作成して scaffold を実行します。")
@@ -205,6 +206,12 @@ def main(argv: list[str] | None = None) -> int:
                     chronos=args.chronos,
                 )
             )
+            # _meta.md は手で一から書かず、必須見出しのそろった形で始める（既存は書き換えない）
+            meta_path, meta_status = create_initial_meta(novel_dir)
+            actions.append((meta_path.name, meta_status))
+    except MetaError as e:
+        print(f"error: _meta.md の作成失敗: {e}", file=sys.stderr)
+        return 2
     except FileNotFoundError as e:
         print(f"error: scaffold 失敗: {e}", file=sys.stderr)
         return 2
