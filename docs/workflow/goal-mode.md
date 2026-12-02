@@ -17,7 +17,7 @@ novels/012_作品名 の第3章を、足切り判定まで通してください�
 
 この文を goal として渡すと、Monogatari Coach は次のように動きます。
 
-1. 最初の応答で `overview.mdを読み込みました！` と返し、ルールが読み込まれたことを示す
+1. 最初の応答で現在のモードと次手を示し、ルールに沿って動いていることを示す
 2. 作品の状態を確認し（`novel_status.py --next` と `novel_project_check.py`）、不足があれば先に報告する
 3. 完了条件に向けて手順を実行し、**承認が必要な箇所**（後述）に当たったらそこで止まる
 4. 最後に「達成した点・保留している点・次の一手」を報告する
@@ -163,7 +163,7 @@ flowchart TD
 
 | ツール | ルールの入口 | 確認のしかた |
 |--------|--------------|--------------|
-| Claude（Claude Code など） | `CLAUDE.md`（Rulesync の生成物） | 最初の応答に `overview.mdを読み込みました！` が出る |
+| Claude（Claude Code など） | `CLAUDE.md`（Rulesync の生成物） | 最初の応答に現在のモードと次手が出る |
 | Codex CLI | `AGENTS.md`（Rulesync の生成物） | 同上。`AGENTS.md` は 32 KiB を超えると切り捨てられるため、生成物の更新後に [Rulesync の固定運用](../rulesync.md) の検査を行う |
 | Cursor | `.cursor/` 配下の生成物 | 同上 |
 
