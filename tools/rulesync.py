@@ -15,6 +15,8 @@ AGENTSMD_COMPATIBILITY_NOTICES = frozenset(
         "Target 'agentsmd' only supports simulated 'skills'. Use '--simulate-skills' to enable it. Skipping.",
         "Target 'agentsmd' only supports simulated 'subagents'. Use '--simulate-subagents' to enable it. Skipping.",
         "Target 'agentsmd' does not support the feature 'mcp'. Skipping.",
+        # 43.x 以降。agentsmd に AGENTS.md を持たせ、codexcli の畳み込みを上書きするのは意図どおり。
+        "Target 'agentsmd' overwrites AGENTS.md, the file target 'codexcli' folds every non-root rule (and any appended localRoot body) into, so 'codexcli' is left with the root rule only. The last target in config order wins a shared file: list 'codexcli' after 'agentsmd' to keep the folded content (see \"Target Order and File Conflicts\" in the configuration guide).",
     }
 )
 

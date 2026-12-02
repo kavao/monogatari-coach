@@ -78,7 +78,7 @@ git status --short
 
 ## 5. ルールを再生成する
 
-`.rulesync/` のルール・スキルから、AI ツールごとの入口ファイルを生成します。固定版 Rulesync 15.0.1 の単体バイナリを使うため、Node.js・pnpm・グローバル npm は不要です（詳細は [Rulesync](../rulesync.md)）。
+`.rulesync/` のルール・スキルから、AI ツールごとの入口ファイルを生成します。固定版 Rulesync 43.18.2 の単体バイナリを使うため、Node.js・pnpm・グローバル npm は不要です（詳細は [Rulesync](../rulesync.md)）。
 
 ```powershell
 uv run python tools/install_rulesync.py

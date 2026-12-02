@@ -40,8 +40,9 @@ def test_rulesync_target_owner_and_toolchain_are_fixed() -> None:
     toolchain = json.loads((ROOT / "config" / "rulesync_toolchain.json").read_text(encoding="utf-8"))
     assert config["targets"][-1] == "agentsmd"
     assert config["delete"] is False
-    assert toolchain["version"] == "15.0.1"
-    assert toolchain["url"].endswith("/v15.0.1/rulesync-windows-x64.exe")
+    assert toolchain["version"] == "43.18.2"
+    assert toolchain["url"].endswith("/v43.18.2/rulesync-windows-x64.exe")
+    assert toolchain["cache_path"] == ".tools/rulesync/43.18.2/rulesync.exe"
     assert re.fullmatch(r"[0-9a-f]{64}", toolchain["sha256"])
 
 
@@ -156,6 +157,9 @@ def test_runner_suppresses_only_known_agentsmd_compatibility_notices() -> None:
     runner = load_rulesync_runner()
     known = "Target 'agentsmd' does not support the feature 'mcp'. Skipping.\n"
     assert runner.is_expected_agentsmd_notice(known)
+    overwrite = "Target 'agentsmd' overwrites AGENTS.md, the file target 'codexcli' folds every non-root rule"
+    assert any(notice.startswith(overwrite) for notice in runner.AGENTSMD_COMPATIBILITY_NOTICES)
+    assert len(runner.AGENTSMD_COMPATIBILITY_NOTICES) == 4
     assert not runner.is_expected_agentsmd_notice("Target 'agentsmd' failed to write AGENTS.md.\n")
     assert not runner.is_expected_agentsmd_notice("A future Rulesync warning.\n")
 

@@ -10,7 +10,7 @@
 uv run python tools/install_rulesync.py
 ```
 
-成功すると Rulesync 15.0.1 のキャッシュ済みパスが表示されます。
+成功すると Rulesync 43.18.2 のキャッシュ済みパスが表示されます。
 
 ## 変更別の確認
 

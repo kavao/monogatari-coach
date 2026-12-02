@@ -1,6 +1,6 @@
 # Rulesync の固定運用
 
-このガイドを読むと、Monogatari Coach のルールを固定版 Rulesync 15.0.1 で安全に生成・確認できます。Windows x64 の単体バイナリを使うため、グローバル npm や Node.js の版に日常運用は依存しません。
+このガイドを読むと、Monogatari Coach のルールを固定版 Rulesync 43.18.2 で安全に生成・確認できます。Windows x64 の単体バイナリを使うため、グローバル npm や Node.js の版に日常運用は依存しません。
 
 ## 初回取得
 
@@ -10,7 +10,7 @@
 uv run python tools/install_rulesync.py
 ```
 
-この処理は固定 URL から `rulesync-windows-x64.exe` を取得し、SHA-256 と `rulesync --version` が 15.0.1 と一致したときだけ配置します。管理者権限や PATH の変更は不要です。
+この処理は固定 URL から `rulesync-windows-x64.exe` を取得し、SHA-256 と `rulesync --version` が 43.18.2 と一致したときだけ配置します。管理者権限や PATH の変更は不要です。
 
 ## ルールの生成
 
@@ -31,7 +31,14 @@ uv run python tools/rulesync.py generate --check
 
 ### `agentsmd` の既知通知
 
-Monocri は `agentsmd` を `AGENTS.md` の所有 target として使います。この target は skills・subagents・MCP を直接出力できませんが、他の target にはそれらが必要です。したがって `tools/rulesync.py` は、この意図された非対応を知らせる3行だけを非表示にします。
+Monocri は `agentsmd` を `AGENTS.md` の所有 target として使います。この target は skills・subagents・MCP を直接出力できませんが、他の target にはそれらが必要です。また、`codexcli` も `AGENTS.md` を書きますが、設定で最後に並ぶ `agentsmd` が上書きするため、`AGENTS.md` にはルートのルール（軽量ルーター）と参照リストだけが残ります。これは Codex の 32 KiB の上限に収めるための意図した動きです。
+
+したがって `tools/rulesync.py` は、次の意図された動きを知らせる4行だけを非表示にします。
+
+- `agentsmd` が skills を出力しないこと
+- `agentsmd` が subagents を出力しないこと
+- `agentsmd` が MCP を出力しないこと
+- `agentsmd` が `codexcli` の `AGENTS.md` を上書きすること（Rulesync 43 以降で表示されるようになった通知）
 
 `--simulate-skills` や `--simulate-subagents` は有効にしません。疑似定義が `AGENTS.md` を膨らませ、軽量ルーター化の目的に反するためです。これ以外の出力、未知の警告、エラー、終了コードはそのまま表示・返却されます。
 
@@ -69,6 +76,24 @@ uv run python sync_rules.py
 uv run python tools/install_rulesync.py --force
 ```
 
-`rulesync update` や `latest` URL は使いません。Rulesync の版を更新する場合は、リリース、SHA-256、隔離生成の差分を改めて確認します。
+`rulesync update` や `latest` URL は使いません。Rulesync の版を更新するときは、次の「固定版の上げ方」に従います。
+
+## 固定版の上げ方
+
+Monogatari Coach は Rulesync の版を固定して使います。据え置く期間が長いと新しい版との差が大きくなり、生成物を比べる手間が重くなります。そのため、次の間隔で新しい版を確かめます。
+
+- **確認の間隔**: 四半期に一度、その月の月次計画（`_workingspace/plans/YYYYMM.md`）に「Rulesync の新版を確認」を一行置きます。
+- **上げる先の選び方**: 確認した日に、公開から 2 週間以上たった版のうち最も新しいものを選びます。出たばかりの版の不具合を避けるためです。
+- **上げない判断**: 変更履歴に、使っている target（`copilot`・`cursor`・`claudecode`・`codexcli`・`kilo`・`agentsmd`）への影響も、入口ファイルの不具合の修正も無ければ、上げずに「確認済み・据え置き」と月次計画に書いて終えます。
+
+上げると決めたら、版ごとに作業計画（`_workingspace/plans/YYYYMMDD_rulesync-<版>-upgrade.md`）を置きます。流れは次のとおりです。
+
+1. 今の固定版からの変更履歴を読み、使っている target と `rulesync.jsonc` への影響を確かめます。
+2. 本体の外に git worktree を作り、今の生成物と手書きの設定を写します。生成物は Git 管理外なので、ブランチを切り替えても戻らないためです。
+3. worktree で旧版と新版の生成結果を保存し、ファイル一覧と内容を比べます。`generate --dry-run` は書き込み先しか表示しないため、差分の確認には使えません。
+4. 新しい版の SHA-256 は、GitHub Releases に載っている公式の値を設定に書き、取得したファイルがそれと一致することを確かめます。
+5. 差分が想定どおりなら、版を確かめるテストと docs を先にそろえてから、本体で生成・検査・テストを通します。想定外なら worktree を消し、今の版のまま閉じます。
+
+最初の例は [Rulesync 43.18.2 への版上げの計画](../_workingspace/plans/20261203_rulesync-stable-upgrade.md) です。手順の細部と、やめるときの戻し方はこの計画を見てください。
 
 変更後の確認コマンド、コミット前の総合ゲート、実クライアント向けの代表プロンプトは [開発者向け検証コマンド](developer-verification.md) を参照してください。

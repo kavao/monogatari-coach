@@ -1,5 +1,5 @@
 """
-後方互換用ラッパー。実体は固定・検証済み Rulesync 15.0.1 のフル生成と同じ。
+後方互換用ラッパー。実体は固定・検証済み Rulesync 43.18.2 のフル生成と同じ。
 
 初回は `python tools/install_rulesync.py` で単体バイナリを取得する。
 日常の生成は `python tools/rulesync.py generate` または本ラッパーを使う。
