@@ -24,9 +24,27 @@
 **/tag/**/*.jpeg
 **/tag/**/*.webp
 **/tag/**/*.zip
+**/tag/**/*.json
 
 # 書き出し・配布用アーカイブ（上記以外の zip も novels 配下では除外）
 **/*.zip
 
 # 組版の proof・preflight は再生成できる派生物であり、入力正本とは分ける。
 **/_publication_output/
+
+# -----------------------------------------------
+# 機械の記録・作業残骸（再生成できる。正本ではない）
+# -----------------------------------------------
+**/_work/
+**/_writing/
+**/_metron/
+**/_reader/_work/
+**/_reader/_sr_staging/
+**/_story_work/
+
+# 誤って残ったコピーと旧 tag フォルダ
+**/* copy.md
+**/tag_/
+
+# scaffold の空 README だけ除外。実バンドル・手書きメモは追跡する
+**/references/novelai/README.md
