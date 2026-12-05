@@ -49,13 +49,19 @@ def navigate(data: Any, path_str: str | None) -> Any:
     if not path_str or not path_str.strip():
         return data
     cur: Any = data
-    for part in path_str.split("."):
-        if part == "":
-            continue
+    parts = [p for p in path_str.split(".") if p != ""]
+    i = 0
+    while i < len(parts):
+        part = parts[i]
         if isinstance(cur, dict):
-            if part not in cur:
-                raise KeyError(f"キーが存在しません: {part!r} (現在のパス途中)")
-            cur = cur[part]
+            if part in cur:
+                cur = cur[part]
+                i += 1
+                continue
+            rest = ".".join(parts[i:])
+            if rest in cur:
+                return cur[rest]
+            raise KeyError(f"キーが存在しません: {part!r} (現在のパス途中)")
         else:
             raise TypeError(f"辞書以外に descend できません: {type(cur).__name__}")
     return cur
