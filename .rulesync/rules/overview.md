@@ -34,7 +34,8 @@ globs: ["**/*"]
 | 原資料を作品形式へ展開する | `source-material-intake`、`novel-code-allocate` |
 | 時期が過ぎた・状況が変わった作品を改訂版として分岐する、比較用に分岐する、元と枝を比べる | `novel-revision-branch`（元は残し `051a_` を兄弟に作る。dry-run で範囲を見せて止まる。Gate B は再実施しない） |
 | 小説本文を書き、追記し、清書する | `novel-project-readiness`、`novel-text-file-output`、必要に応じ `novel-refinement-output` |
-| 本文を「清書して」「冗長を減らして」と頼まれる | `novel-refinement-output`（引き締め清書） |
+| 本文を「清書して」「冗長を減らして」と頼まれる | `novel-refinement-output`（引き締め清書。会話の自然化が未実施なら先に通す） |
+| 本文の会話を「自然な日本語に」と頼まれる | `novel-refinement-output`（会話の自然化。清書ではない。章項の口語化ではない） |
 | 本文に「〇〇を足して」と指示される | `novel-refinement-output`（指示加筆。指示を承認とみなし、書いたあとで `novel-story-reflection` で設計へ同期） |
 | 本文が「薄い」「量が足りない」「深めて」と頼まれる | `novel-refinement-output`（全体の深化。増やしてから、足した部分を清書） |
 | 設計の章出来事を「どうしてがわかるように」「動機が見えるように」直す | `novel-planning`（因果検査の単独起動。Gate B は再実施しない）。設計か本文かが取れないときは一言確かめる |
