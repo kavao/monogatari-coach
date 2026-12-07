@@ -29,7 +29,7 @@ REDESCRIBE_CHARS = 6
 LOOKAHEAD_CHARS = 8
 # 先取りの比べで外す記号（intent は要約の文で台詞の括弧も読点も揃わないので、字だけで比べる）
 _LOOKAHEAD_STRIP = re.compile(r"[\s「」『』（）()、。，！？!?…・]")
-FORBIDDEN_TERM_RE = re.compile(r"^(.+?)という語を(?:本文に)?書く")
+FORBIDDEN_TERM_RE = re.compile(r"^(.+?)という語を(?:本文に)?(?:書く|書かない|描かない)")
 # 台詞の繰り返し: 場面全体で同じ形がこの回数に達していたら、次の1回を外す（3回目以上。Deepen の語句反復と同じ数）
 REPEAT_LIMIT = 2
 REPEAT_CONTAIN_CHARS = 6  # 丸写しとみなす短い方の台詞の字数の下限（「直せる物は残します」に呼びかけが付いた形も拾う）
@@ -150,7 +150,7 @@ def lookahead(candidate: str, later: str, current: str, prior: str = "", n: int 
 
 
 def forbidden_terms(forbidden: list[str]) -> list[str]:
-    """場面契約の forbidden のうち「〇〇という語を書くこと」の形から、語だけを取り出す（行動の禁止は語で測れないので除く）。"""
+    """場面契約の forbidden のうち「〇〇という語を書く／書かない／描かない」の形から、語だけを取り出す（行動の禁止は語で測れないので除く）。"""
     out = []
     for item in forbidden:
         m = FORBIDDEN_TERM_RE.match(str(item).strip())

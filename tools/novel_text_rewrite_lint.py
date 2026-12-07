@@ -63,6 +63,29 @@ _PUBLISHING_DIRECTIVE_LINE = re.compile(
 
 
 STATUS_NUMBER_RULE = "status_number_in_prose"
+NEGATION_STATEFUL_RULES = frozenset(
+    {
+        "negation_sentence_end",
+        "negation_tense_mismatch",
+        "repeat_tamama",
+    }
+)
+# ファイル内の地の文で、否定文末の比率がこれを超えたら warning（計画 Phase 3）
+NEGATION_END_RATIO = 0.15
+# 「たまま」を含む段落の比率がこれを超えたら warning
+TAMAMA_PARAGRAPH_RATIO = 0.40
+_DIALOGUE_SPAN = re.compile(r"「[^」]*」|『[^』]*』")
+_SENTENCE_SPLIT = re.compile(r"(?<=[。！？])")
+_TRAILING_PUNCT = re.compile(r"[。！？]+$")
+_NEGATION_CORE = re.compile(
+    r"(?:なかった|ませんでした|ません|ない|ぬ|ず)(?:のだ|のである|んだ|です|でした)?$"
+)
+_PRESENT_NEG_CORE = re.compile(
+    r"(?:ない|ぬ|ず|ません)(?:のだ|のである|んだ|です)?$"
+)
+# 濁音化した過去（進んだ・脱いだ）。漢字の直後に限り、「のだ／なんだ／きれいだ」を拾わない。
+_PAST_TA_CORE = re.compile(r"(?:た(?:のだ|のである|んだ)?|[一-龥々](?:ん|い)だ)$")
+_PAST_NEG_CORE = re.compile(r"(?:なかった|ませんでした)(?:のだ|のである|んだ|です)?$")
 
 
 def _mask_spans(line: str, spans: list[tuple[int, int]]) -> str:
@@ -377,11 +400,14 @@ def lint_file(
              for number, line in enumerate(text.splitlines(), start=1)]
     notice = load_notice_definition(work_dir_for(path))
 
-    # paragraph_indent と padding_repeated_phrase は stateful なので通常の regex ループから分離する
-    stateful = {"paragraph_indent", "padding_repeated_phrase"}
+    # paragraph_indent / padding_repeated_phrase / 否定系は stateful なので通常の regex ループから分離する
+    stateful = {"paragraph_indent", "padding_repeated_phrase"} | NEGATION_STATEFUL_RULES
     regex_rules = [r for r in active_rules if r.id not in stateful]
     indent_rule = next((r for r in active_rules if r.id == "paragraph_indent"), None)
     repeat_rule = next((r for r in active_rules if r.id == "padding_repeated_phrase"), None)
+    negation_end_rule = next((r for r in active_rules if r.id == "negation_sentence_end"), None)
+    tense_rule = next((r for r in active_rules if r.id == "negation_tense_mismatch"), None)
+    tamama_rule = next((r for r in active_rules if r.id == "repeat_tamama"), None)
 
     for lineno, raw_line in enumerate(lines, start=1):
         if should_skip_line(raw_line, skip_patterns):
@@ -412,8 +438,199 @@ def lint_file(
         issues.extend(_check_paragraph_indent(lines, indent_rule, skip_patterns, allowlist, rel_path))
     if repeat_rule:
         issues.extend(_check_repeated_phrases(lines, repeat_rule, skip_patterns, rel_path))
+    if negation_end_rule:
+        issues.extend(
+            _check_negation_sentence_end(
+                lines, negation_end_rule, skip_patterns, allowlist, rel_path
+            )
+        )
+    if tense_rule:
+        issues.extend(
+            _check_negation_tense_mismatch(
+                lines, tense_rule, skip_patterns, allowlist, rel_path
+            )
+        )
+    if tamama_rule:
+        issues.extend(
+            _check_repeat_tamama(lines, tamama_rule, skip_patterns, allowlist, rel_path)
+        )
 
     return issues
+
+
+def _strip_dialogue(text: str) -> str:
+    return _DIALOGUE_SPAN.sub("", text)
+
+
+def _sentence_core(sentence: str) -> str:
+    return _TRAILING_PUNCT.sub("", sentence.strip())
+
+
+def prose_sentences(line: str) -> list[str]:
+    """地の文だけを文に分ける。カギ括弧の中は数えない。"""
+    prose = _strip_dialogue(line).strip()
+    if not prose:
+        return []
+    parts = [part.strip() for part in _SENTENCE_SPLIT.split(prose) if part.strip()]
+    return parts
+
+
+def is_negation_sentence(sentence: str) -> bool:
+    return bool(_NEGATION_CORE.search(_sentence_core(sentence)))
+
+
+def is_present_negation(sentence: str) -> bool:
+    core = _sentence_core(sentence)
+    if _PAST_NEG_CORE.search(core):
+        return False
+    return bool(_PRESENT_NEG_CORE.search(core))
+
+
+def is_past_affirmative(sentence: str) -> bool:
+    core = _sentence_core(sentence)
+    if _PAST_NEG_CORE.search(core):
+        return False
+    return bool(_PAST_TA_CORE.search(core))
+
+
+def _usable_line(
+    line: str,
+    skip_patterns: list[re.Pattern[str]],
+    allowlist: list[re.Pattern[str]],
+) -> bool:
+    if should_skip_line(line, skip_patterns):
+        return False
+    if allowlist_suppresses(line, allowlist):
+        return False
+    return True
+
+
+def _body_paragraphs(
+    lines: list[str],
+    skip_patterns: list[re.Pattern[str]],
+    allowlist: list[re.Pattern[str]],
+) -> list[tuple[int, list[str]]]:
+    """空行で区切った段落（先頭行番号, 行リスト）。見出し等は落とす。"""
+    paragraphs: list[tuple[int, list[str]]] = []
+    current: list[str] = []
+    start = 0
+    for lineno, raw_line in enumerate(lines, start=1):
+        if not raw_line.strip() or should_skip_line(raw_line, skip_patterns):
+            if current:
+                paragraphs.append((start, current))
+                current = []
+            continue
+        if allowlist_suppresses(raw_line, allowlist):
+            continue
+        if not current:
+            start = lineno
+        current.append(raw_line)
+    if current:
+        paragraphs.append((start, current))
+    return paragraphs
+
+
+def _check_negation_sentence_end(
+    lines: list[str],
+    rule: RuleDef,
+    skip_patterns: list[re.Pattern[str]],
+    allowlist: list[re.Pattern[str]],
+    rel_path: str,
+) -> list[Issue]:
+    """地の文の否定文末がファイル内 15% を超えたら 1 件。"""
+    total = 0
+    negated = 0
+    first_line = 0
+    first_matched = ""
+    for lineno, raw_line in enumerate(lines, start=1):
+        if not _usable_line(raw_line, skip_patterns, allowlist):
+            continue
+        for sentence in prose_sentences(raw_line):
+            total += 1
+            if is_negation_sentence(sentence):
+                negated += 1
+                if first_line == 0:
+                    first_line = lineno
+                    first_matched = sentence
+    if total == 0 or (negated / total) <= NEGATION_END_RATIO:
+        return []
+    ratio = negated / total
+    return [
+        Issue(
+            level=rule.level,
+            rule_id=rule.id,
+            message=rule.message,
+            file=rel_path,
+            line=first_line,
+            matched=f"{ratio:.1%}（{negated}/{total}） {first_matched}",
+        )
+    ]
+
+
+def _check_negation_tense_mismatch(
+    lines: list[str],
+    rule: RuleDef,
+    skip_patterns: list[re.Pattern[str]],
+    allowlist: list[re.Pattern[str]],
+    rel_path: str,
+) -> list[Issue]:
+    """同じ段落に過去形の肯定と現在形の否定が混在したら段落先頭へ 1 件。"""
+    issues: list[Issue] = []
+    for start, para_lines in _body_paragraphs(lines, skip_patterns, allowlist):
+        sentences: list[str] = []
+        for raw_line in para_lines:
+            sentences.extend(prose_sentences(raw_line))
+        if not sentences:
+            continue
+        past = [s for s in sentences if is_past_affirmative(s)]
+        present_neg = [s for s in sentences if is_present_negation(s)]
+        if past and present_neg:
+            issues.append(
+                Issue(
+                    level=rule.level,
+                    rule_id=rule.id,
+                    message=rule.message,
+                    file=rel_path,
+                    line=start,
+                    matched=f"{past[0]} / {present_neg[0]}",
+                )
+            )
+    return issues
+
+
+def _check_repeat_tamama(
+    lines: list[str],
+    rule: RuleDef,
+    skip_patterns: list[re.Pattern[str]],
+    allowlist: list[re.Pattern[str]],
+    rel_path: str,
+) -> list[Issue]:
+    """「たまま」を含む段落が段落数の 40% を超えたら 1 件。"""
+    paragraphs = _body_paragraphs(lines, skip_patterns, allowlist)
+    if not paragraphs:
+        return []
+    hits = 0
+    first_line = 0
+    for start, para_lines in paragraphs:
+        text = _strip_dialogue("".join(para_lines))
+        if "たまま" in text:
+            hits += 1
+            if first_line == 0:
+                first_line = start
+    total = len(paragraphs)
+    if (hits / total) <= TAMAMA_PARAGRAPH_RATIO:
+        return []
+    ratio = hits / total
+    return [
+        Issue(
+            level=rule.level,
+            rule_id=rule.id,
+            message=rule.message,
+            file=rel_path,
+            line=first_line,
+            matched=f"{ratio:.1%}（{hits}/{total}）",
+        )
+    ]
 
 
 def _check_repeated_phrases(

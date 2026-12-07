@@ -181,7 +181,19 @@ def test_build_materials_picks_chapter_and_skips_showing_axes(tmp_path: Path) ->
     assert "直した物の値" in bg and "近距離三人称" in bg
     assert "低く見積もる" not in bg
     assert bg.count("forbidden: 禁止") == 1
+    assert "地の文・台詞に写さない" in bg
     assert m.names == ["悠希", "ノラ"]
+
+
+def test_leaf_block_is_marked_as_instruction_not_prose(tmp_path: Path) -> None:
+    work = _work(tmp_path)
+    leaf = tmp_path / "leaf.md"
+    leaf.write_text("擬音には付けない。\n", encoding="utf-8")
+    m = nbd.build_materials(work, "ch01-001", ["禁止"], [leaf])
+    bg = m.background(set())
+    assert "創作技法（起草で使う葉）" in bg
+    assert "擬音には付けない" in bg
+    assert bg.count("地の文・台詞に写さない") >= 2
 
 
 def test_first_beats_by_name_in_intent() -> None:
@@ -262,10 +274,16 @@ def test_lookahead_flags_only_later_events() -> None:
 
 
 def test_forbidden_terms_are_read_from_contract_wording() -> None:
-    forbidden = ["魔法で湯を沸かすこと", "当番表という語を書くこと（第2章が初出）", "冬囲いという語を書くこと（用語表に未登録）"]
+    forbidden = [
+        "魔法で湯を沸かすこと",
+        "当番表という語を書くこと（第2章が初出）",
+        "冬囲いという語を書くこと（用語表に未登録）",
+        "温泉街という語を書かない。執筆注の欠如を地の文で言わない",
+    ]
     terms = ps.forbidden_terms(forbidden)
-    assert terms == ["当番表", "冬囲い"]
+    assert terms == ["当番表", "冬囲い", "温泉街"]
     assert ps.forbidden_hits("　村の当番表ではない。", terms) == ["当番表"]
+    assert ps.forbidden_hits("　温泉街へ出た。", terms) == ["温泉街"]
 
 
 def test_lookahead_and_forbidden_candidates_are_rejected(tmp_path: Path) -> None:
@@ -449,6 +467,7 @@ def test_prompt_carries_budget_and_craft_notes(tmp_path: Path) -> None:
     assert "感覚描写: 少なくとも 4 箇所" in prompt
     assert "内面描写: 少なくとも 1 箇所" in prompt
     assert "技法の使い方:" in prompt
+    assert "地の文・台詞に写さない" in prompt
     assert "実効の表現ミックス" in prompt
 
 

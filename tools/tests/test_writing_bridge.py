@@ -1631,6 +1631,7 @@ def test_prepare_injects_usage_notes_when_marked_leaf_selected(
     assert context.craft_notes
     assert any("出した拍" in item for item in context.craft_notes)
     assert "技法の使い方:" in md
+    assert "地の文・台詞に写さない" in md
     assert "出した拍" in md
     assert "例の見出し" not in md
     assert "チュ、チュ" not in md

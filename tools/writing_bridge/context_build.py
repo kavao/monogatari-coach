@@ -30,6 +30,7 @@ from .models import (
 from .paths import resolve_work_path, unit_rel
 
 CONTEXT_USAGE_MARK = "context_usage:"
+INSTRUCTION_NOT_PROSE = "以下は書き手への指示である。地の文・台詞に写さない。"
 # ジャンルの芯（genre 葉の小見出し）。行の頭の語が項の名前（計画 20261124_genre-core-notes §4.2）
 CORE_SECTION_TITLE = "起草での芯"
 CORE_ALWAYS = ("芯の使い方", "避けること")
@@ -610,12 +611,16 @@ def render_context_md(context: ContextDocument) -> str:
             "",
         ]
     )
+    if context.forbidden or context.craft_notes:
+        lines.append(INSTRUCTION_NOT_PROSE)
+        lines.append("")
     if context.forbidden:
         lines.append("forbidden: " + ", ".join(context.forbidden))
         lines.append("")
     if context.craft_notes:
         lines.append("技法の使い方:")
         lines.append("- 語の例は技法葉にあり、この context には載せない。")
+        lines.append(f"- {INSTRUCTION_NOT_PROSE}")
         lines.extend(f"- {note}" for note in context.craft_notes)
         lines.append("")
     if context.core_lines:

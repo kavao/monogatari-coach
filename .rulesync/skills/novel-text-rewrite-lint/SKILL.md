@@ -17,7 +17,8 @@ targets: ["*"]
 |------|----------|-----------|
 | 執筆直後（誤打の機械校正） | `--profile grammar --fix`（前に `--fix-dry-run`） | 残り warning は人間／rewrite |
 | 執筆直後（検出のみ） | `--profile grammar` | warning のみなら 0 |
-| 清書前の総合チェック | `--profile full` | warning のみなら 0 |
+| 清書前の総合チェック | `--profile full` | warning のみなら 0。`author_note_leak` の error は 1 |
+| 清書前（否定だけ） | `--profile negation` | warning のみなら 0。`author_note_leak` の error は 1 |
 | 清書完了ゲート | `--strict`（既定 `default`） | 0 でなければ未完了 |
 | CI・`novel_project_check.py` 統合 | `--require-text-lint` | error または warning で 1 |
 
@@ -33,6 +34,7 @@ python tools/novel_text_rewrite_lint.py novels/NNN_作品名 --strict
 # プロファイル指定
 python tools/novel_text_rewrite_lint.py novels/NNN_作品名 --profile grammar
 python tools/novel_text_rewrite_lint.py novels/NNN_作品名 --profile full
+python tools/novel_text_rewrite_lint.py novels/NNN_作品名 --profile negation
 
 # 単一ファイル
 python tools/novel_text_rewrite_lint.py novels/NNN_作品名/_novel_text/novel_text01.md
@@ -94,7 +96,8 @@ python tools/novel_text_rewrite_lint.py novels/NNN_作品名/_novel_text/novel_t
 |---------|-----------|------|
 | `default`（未指定時） | A（章メタ）+ B（三点）+ C（セリフ句点） | 通常の清書後 lint |
 | `grammar` | C（セリフ行頭インデント）+ D（段落インデント）+ E（句読点重複・空括弧・助詞・全角スペース） | 執筆直後の誤打・書きかけ検出 |
-| `full` | default + grammar + slop + status（A〜E・G・章末ステータス） | 清書前の総合チェック |
+| `full` | default + grammar + slop + status + negation | 清書前の総合チェック |
+| `negation` | 否定文末 15% 超・時制混在・制作指示混入・「たまま」40% 超 | 清書前の確認。初稿完了条件にはしない |
 | `slop` | G（低品質文の定型句・記号。info のみ） | 起草・清書の前後に定型句の重なりを見る |
 | `status` | `status_number_in_prose`（本文に数値のステータス。info のみ） | 章末ステータスの作品で、定義のない数値を見る。章末ブロック・`status:line` の行・作品の `status_display.md` で定義した括弧の中は検査しない |
 | `minimal` | B + C | 章メタ未整備の旧稿を体裁のみ確認 |
@@ -132,6 +135,12 @@ python tools/novel_text_rewrite_lint.py novels/NNN_作品名/_novel_text/novel_t
 - `slop_both_sides`: 「どちらが正解というわけで」「一概には言えない」など
 - `slop_invitation`: 「ぜひ〜みて」「いかがでしょうか」
 - `slop_stock_emotion`: 「胸の奥がじんわり」「言葉にならない」「どこか〜ような」
+
+### H. 否定の復唱・制作指示混入（`negation` / `full`）
+- `negation_sentence_end`: 地の文の否定文末がファイル内 15% 超（warning）。`〜ない → 〜なかった` の時制変換だけでは減らないため、肯定の動作・状態（「その場に何が残ったか」）へ開く
+- `negation_tense_mismatch`: 同じ段落に過去形の肯定と現在形の否定（info）
+- `author_note_leak`: 「擬音には印を付けない」「執筆注」など制作指示の本文混入（error）。「今回は」「読者」「上限」は単独 error にしない
+- `repeat_tamama`: 「たまま」を含む段落が段落数の 40% 超（warning）。否定を避けて静止を繋ぐと増えやすいため、動作の区切りや別感覚の描写へ散らす
 
 系列 A（意味破綻）・B（過剰圧縮）は機械で拾えない。`_how_to.example/slop_patterns.md`「出す前の検査」で読む。
 

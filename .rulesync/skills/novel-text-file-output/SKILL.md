@@ -26,7 +26,7 @@ targets: ["*"]
 ### METRON / CHRONOS ON の章ゲート（単一章・複数章）
 
 - 章の開始時に `novel_project_check --check-inspection-layers` を実行し、設定エラー（終了コード 1）なら本文作業を始めない。
-- 単一章の依頼、`batch_manifest` の各章、既存章への場面追記のどれでも、開始時に対象場面を確定し、ON なら契約再読のあと `contract.yaml` / `beats.yaml` を整えてから `prepare` を実行し、active run を確認して本文作業へ進む。準備できない章はその章で停止し、`_novel_text` を直接追記・先行作成しない。単一章の停止条件はゲートの免除にならない。
+- 単一章の依頼、`batch_manifest` の各章、既存章への場面追記のどれでも、開始時に対象場面を確定し、ON なら契約再読のあと `contract.yaml` / `beats.yaml` を整える。章出来事から beats を起こす／直す前に `python tools/novel_beat_intent_check.py <作品> --design-check` の括弧外欠如を見る（助言。約束が外に残っていれば先に括弧分け。終了コードでは止めない）。`python tools/novel_beat_intent_check.py <作品> --scene <id> --paren-check` が終了コード 0 であることを `prepare` の前条件にする（1 なら括弧・欠如動詞・forbidden 定型を直して再開。認識の動詞の助言だけでは止めない）。そのあと `prepare` を実行し、active run を確認して本文作業へ進む。準備できない章はその章で停止し、`_novel_text` を直接追記・先行作成しない。単一章の停止条件はゲートの免除にならない。
 - 章の遷移は `prepare` → 候補作成 → `receive` → `inspect`（必要なら修復・publish・story reflection）を同じ章で完了した証跡を条件にする。`novel_project_check --check-inspection-layers` の終了コードが0でも、未計測警告があれば次章へ進まない。
 - 既存本文の後追い計測も同じゲートを使う。最初の未計測章を拾い、`contract/beats` の欠落を補ってから計測を完了し、次の章へ移る。
 
@@ -76,7 +76,7 @@ targets: ["*"]
 
 - **禁止**: 直前の述語を次の主語にして意味を一周させる（「動く。動いた先に…近い。近いのは…」）。
 - **禁止**: 「AでもBでもない」「〜だけだ」「〜というより」で、いまの行為や距離を説明し直す。
-- **禁止**: 設計書のただし書きと執筆注を地の文・台詞・Beat `intent` に写す。章項の丸括弧（`()` / `（）`）のうち、しない／描かない／言わない等を含むものは執筆注（`concepts.md`「設計層と提示層」、`_how_to.example/synopsis_presentation.md`「核と執筆注」）。`intent` は括弧の外の動作だけ。forbidden へ禁止の生文をそのまま載せない。載せるなら「〜を描かない。執筆注の欠如を地の文で言わない」の形。年齢・読みの括弧は注にしない。必須構成要素・深度行・避ける欄のただし書きも本文に起こさない。核の拒否・中断（言いかけて止める等）は本文にする。接頭が `裏:` の括弧（裏の注）も本文に起こさない。中身を地の文・台詞・本文の心の声の丸括弧で言い切らず言い当てず、明かす章より前に出さず、外の動作・台詞・視線の選び方にだけ効かせる。近くの台詞に中身へつながる理由づけを足さない。`intent` にも写さない。起草の前に「核と執筆注」（裏の注を含む）を読む。
+- **禁止**: 設計書のただし書きと執筆注を地の文・台詞・Beat `intent` に写す。章項の丸括弧（`()` / `（）`）のうち、しない／描かない／言わない等を含むものは執筆注（`concepts.md`「設計層と提示層」、`_how_to.example/synopsis_presentation.md`「核と執筆注」）。`intent` は括弧の外の動作だけ（設計書で核の拒否として外に残した「〜しない／〜せず」も `intent` では肯定の動作へ開く）。forbidden へ禁止の生文をそのまま載せない。載せるなら「〜を描かない。執筆注の欠如を地の文で言わない」または「〜という語を書くこと／書かない」の形。年齢・読みの括弧は注にしない。必須構成要素・深度行・避ける欄のただし書きも本文に起こさない。核の拒否・中断（言いかけて止める等）は本文にする。接頭が `裏:` の括弧（裏の注）も本文に起こさない。中身を地の文・台詞・本文の心の声の丸括弧で言い切らず言い当てず、明かす章より前に出さず、外の動作・台詞・視線の選び方にだけ効かせる。近くの台詞に中身へつながる理由づけを足さない。`intent` にも写さない。起草の前に「核と執筆注」（裏の注を含む）を読む。
 - **禁止**: 字数不足で欠如（しなかった／入れない位置で／話は出さない）を文にして埋める。足りなければ上記「執筆前の設計密度」の手順3。欠如の言い換えは Deepen の解像度ではない。核の拒否・中断は対象外。
 - **不足時**: 出来事を増やさず、`character.md` の固定外見・身体から、今の距離で見える点を1つ足す。同一章で同じ点を説明し直さない。数値やカルテ語の連呼はしない。
 - **会話の少ない場面**: 口調が短い、沈黙指定、EXPRESSION が低い、会話を足さずに場面の下限へ届かせたいときは、同一物の再計測や身体の一点の連打で埋めない。観察→判断→行動の転換は設計か加筆。技法は `_how_to.example/episode/general/episode_sparse_dialogue.md`（完了条件にはしない）。
@@ -217,7 +217,7 @@ METRON の規定量調整が行うのは、欠落 Beat の埋め（`regenerate`�
 
 「第N章を NAI で試し書きしてください」「第N章を local と NAI で書き比べてください」のように **試し書き / 書き比べ** と明示されたときだけ適用する。本文の完了条件（上記）は適用しない。正本・執筆接続の作業フォルダ（`_work/writing/`・`_writing/`）・METRON の場面フォルダは書かない。「NAI で執筆してください」（正本へ載せる本経路）とは別。
 
-1. 対象場面の `<METRON 場面>/contract.yaml` / `beats.yaml` を確かめる（無ければ本経路と同じく親の LLM が起こす。Beat の割り方は親の LLM が決める）。
+1. 対象場面の `<METRON 場面>/contract.yaml` / `beats.yaml` を確かめる（無ければ本経路と同じく親の LLM が起こす。Beat の割り方は親の LLM が決める）。`beats.yaml` を起こした／直したあとは `python tools/novel_beat_intent_check.py <作品> --scene <id> --paren-check` が終了コード 0 であることを前条件にする。
 2. NAI を含むときは、設定の要点を親の LLM が `facts.yaml`（`canon_facts` と、Beat 別の `must_include` / `end_condition` の上書き）に書く。無いと NAI へ渡る要点が視点人物だけになる。
 3. `tools/ai_writer_compare_cli.py plan <作品> --scene-id <id> --writers local,nai [--facts facts.yaml]`。表示された課金のある送信回数・モデル・保存先をユーザーに見せ、承認を得る（比較1回分をまとめて1回）。
 4. 承認後に `run <run_dir> --writer nai --execute`。local は `context.md` を見てマーカー付き候補を1回で書き、`receive <run_dir> --candidate <path>` で渡す。
@@ -249,6 +249,7 @@ python tools/novel_text_rewrite_lint.py novels/NNN_作品名/_novel_text/novel_t
 - 変更が多いときは **`_novel_text_backup/` へ `vNNN` 退避**してから `--fix`（`novel-refinement-output` の採番規則と同じ）。
 - fix 後は **追加した段落付近を `Read`** し、意図しない置換がないか確認する。
 - **`grammar --fix` だけでは「清書完了」と報告しない**（文学的な rewrite と `--strict` ゲートは別フェーズ）。
+- **`--profile negation` は初稿の完了条件にしない**（清書の `--profile full` で扱う）。
 
 ## 査証・メタ
 

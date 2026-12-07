@@ -290,6 +290,50 @@ rules:
       - "(好感度|経験値|HP|MP|ＨＰ|ＭＰ|攻撃力|防御力|魔力値|ステータス)[^。」]{0,6}[0-9０-９]+"
     message: "本文に数値のステータスの候補。作品で定義した通知でなければ、身体の実感・行動・関係で描けないか見る"
 
+  # ── H. 否定の復唱・制作指示の本文混入（計画 20261207 Phase 3）────────
+  # patterns が空の 3 件は Python 側が地の文だけを数える。台詞は除外。
+  # 閾値は 15% 超（否定文末）と 40% 超（たまま段落）。ちょうど閾値は出さない。
+  - id: negation_sentence_end
+    level: warning
+    patterns: []
+    message: >-
+      地の文の文末が否定で終わる文がファイル内 15% を超えている。
+      欠如の復唱を削り、肯定の動作へ開く
+
+  - id: negation_tense_mismatch
+    level: info
+    patterns: []
+    message: >-
+      同じ段落に過去形の肯定と現在形の否定が混在している。
+      時制を段の基準（既定は過去）へ揃える
+
+  - id: author_note_leak
+    level: error
+    patterns:
+      - "擬音には印を付けない"
+      - "擬音には付けない"
+      - "執筆注"
+      - "プロットどおり"
+      - "地の文に写さない"
+      - "地の文・台詞に写さない"
+      - "という語を書"
+      - "という語を描"
+      - "上限は括弧"
+      - "作者メモ"
+      - "書き手への指示"
+      - "Beat の intent"
+      - "核の拒否"
+    message: >-
+      制作指示が本文に混入している。地の文・台詞として成立する動作へ書き直す。
+      「今回は」「読者」「上限」など一般の語は単独では検出しない
+
+  - id: repeat_tamama
+    level: warning
+    patterns: []
+    message: >-
+      「たまま」を含む段落が段落数の 40% を超えている。
+      持続は要所に残し、ほかは動作の区切りへ戻す
+
 # ────────────────────────────────────────────
 # プロファイル（--profile で選択）
 # ────────────────────────────────────────────
@@ -316,7 +360,7 @@ profiles:
       - fullwidth_space_double
 
   full:
-    description: "執筆後の総合チェック（default + grammar + slop）。清書前に一度走らせる"
+    description: "執筆後の総合チェック（default + grammar + slop + negation）。清書前に一度走らせる"
     extends: default
     rules:
       - dialogue_leading_indent
@@ -333,6 +377,18 @@ profiles:
       - slop_invitation
       - slop_stock_emotion
       - status_number_in_prose
+      - negation_sentence_end
+      - negation_tense_mismatch
+      - author_note_leak
+      - repeat_tamama
+
+  negation:
+    description: "否定の復唱・制作指示の本文混入・「たまま」過多。清書前の確認。初稿完了条件にはしない"
+    rules:
+      - negation_sentence_end
+      - negation_tense_mismatch
+      - author_note_leak
+      - repeat_tamama
 
   status:
     description: "章末ステータス（CHAPTER_STATUS）の候補抽出。本文に数値のステータスを書いた行。info のみで --strict を落とさない"

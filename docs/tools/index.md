@@ -764,7 +764,8 @@ python tools/novel_code_allocate.py novels/
 |-------------|-----------|---------|
 | `default`（既定） | 章メタ・三点リーダー・`。」` | 清書後の取りこぼし確認 |
 | `grammar` | セリフ行頭・段落インデント・句読点連続・半角カンマ・空括弧・助詞重複・全角スペース | **執筆直後**のクイックチェック／`--fix` |
-| `full` | `default` + `grammar` + `slop` の全ルール | 清書前の総合チェック |
+| `full` | `default` + `grammar` + `slop` + `negation` の全ルール | 清書前の総合チェック |
+| `negation` | 否定文末の比率・時制混在・制作指示混入・「たまま」過多 | 清書前の確認。初稿完了条件にはしない |
 | `minimal` | 三点リーダー・`。」` のみ | 旧稿を句読点から直したいとき |
 | `padding` | 冗長化の候補（迂言・メタ前置き・抽象への逃げ・重複語）。すべて info | 清書・字数合わせの前に、削る候補を見る |
 | `slop` | 低品質文（スロップ）の定型句・記号の候補。すべて info | 起草・清書の前後に、AI が多用する言い回しの重なりを見る |
@@ -798,6 +799,10 @@ python tools/novel_code_allocate.py novels/
 | `slop_both_sides` | 「どちらが正解というわけでは」「場合によります」「ケースバイケースです」などの両論併記・判断保留 | info | slop/full |
 | `slop_invitation` | 「ぜひ〜してみて」「いかがでしょうか」などの呼びかけ | info | slop/full |
 | `slop_stock_emotion` | 「胸の奥がじんわり」「どこか〜ような」などの感情の定型 | info | slop/full |
+| `negation_sentence_end` | 地の文の否定文末がファイル内 15% 超 | warning | negation/full |
+| `negation_tense_mismatch` | 同じ段落に過去形の肯定と現在形の否定が混在 | info | negation/full |
+| `author_note_leak` | 「擬音には印を付けない」「執筆注」などの制作指示が本文に混入 | **error** | negation/full |
+| `repeat_tamama` | 「たまま」を含む段落が段落数の 40% 超 | warning | negation/full |
 
 `slop` の結果も候補です。一度なら問題のない言い回しも拾うので、同じ場面で重なっていないかを見ます。字義どおり読むと崩れる文（意味破綻）や、省きすぎた見出し（過剰圧縮）は機械では拾えません。系列と文例は `_how_to.example/slop_patterns.md` を参照してください。
 
@@ -824,12 +829,21 @@ uv run python tools/novel_text_rewrite_lint.py novels/NNN_作品名 --profile fu
 
 有効化の確認には、`--profile padding --verbose` で実行し、出力の有効ルール一覧に6件の `padding_*` が含まれることを確認してください。
 
+作業用の `_how_to/novel_text_rewrite_rules.yaml` がある環境で negation を有効にするには、雛形から次の定義を反映します。`negation` は `full` に含めます。
+
+1. `rules` に、`negation_sentence_end`、`negation_tense_mismatch`、`author_note_leak`、`repeat_tamama` を追加します。
+2. `profiles.negation` を追加します。
+3. 既存の `profiles.full.rules` に、上記4件を追加します。既存のルール一覧と `extends` は保持します。
+
+`author_note_leak` は error です。「今回は」「読者」「上限」など一般の小説でも使われうる語は単独では検出しません。否定文末 15% 超と「たまま」40% 超は warning で、初稿の完了条件にはしません。
+
 **推奨ワークフロー（全体）**:
 
 | 段階 | コマンド | 意味 |
 |------|----------|------|
 | 執筆直後 | `grammar --fix-dry-run` → `grammar --fix` → `grammar` | 誤打の機械校正（**清書の代わりではない**） |
-| 清書前 | `--profile full` | A〜E の総合チェック |
+| 清書前 | `--profile full` | A〜E・スロップ・否定の総合チェック |
+| 清書前（否定だけ） | `--profile negation` | 否定文末比率・時制混在・制作指示混入 |
 | 清書後 | `--strict`（既定 `default`） | 清書完了ゲート |
 
 ```bash
@@ -1054,11 +1068,13 @@ uv run python tools/novel_glossary.py novels/NNN_作品名 --chapter 2
 
 ---
 
-### `novel_beat_intent_check.py` — Beat の意図の認識の動詞（助言）
+### `novel_beat_intent_check.py` — Beat の意図の認識の動詞（助言）と括弧検査
 
 METRON の場面ごとの `beats.yaml` を読み、Beat の `intent`（その Beat で起きること）が「知る」「気づく」「認める」「分かる」「口にする」「理解する」「悟る」で結果をまとめていないかを調べます。intent の「〜と知る」は、本文の「〜と知った」という説明の文に写りやすいためです。LLM は呼ばず、作品ファイルも書き換えません。場面の置き場は `tools/work_paths.py` で解決します。
 
-Beat を書いたあと、`prepare` の前に実行します。
+Beat を書いたあと、`prepare` の前に実行します。`--paren-check` を付けると、丸括弧や欠如の動詞（ない／せず／しない／なかった／ず。台詞の引用内と「うなずく」「少ない」等の除外語は対象外）が `intent` に残っていないか、`contract.yaml` の `forbidden` が定型（「〜を描かない」「〜という語を書くこと／書かない」等）かを調べます。設計書の項数と Beat 数の一致は見ません。場面 ID から章番号が取れるときだけ、設計書の執筆注括弧が `intent` へ漏れていないかを任意照合します。括弧検査の error があると終了コードは 1 で、`prepare` の前条件を満たしません。
+
+`--design-check` は `design_specification.md` の章項・深度行・必須構成要素を読み、丸括弧と台詞の外に残っている欠如を一覧します。核の拒否と約束の区別は人がします。助言なので、件数があっても終了コードは 0 です。章出来事を書いたあと、beats を起こす前に使います。
 
 ```powershell
 # METRON の全場面の intent を調べる
@@ -1069,9 +1085,15 @@ uv run python tools/novel_beat_intent_check.py novels/NNN_作品名 --scene ch01
 
 # 意図して使う Beat を外す（beat_id または scene_id/beat_id）
 uv run python tools/novel_beat_intent_check.py novels/NNN_作品名 --ignore ch02-001/bucket_shortage_bath_gap
+
+# prepare の前条件（括弧・欠如動詞・forbidden 定型）
+uv run python tools/novel_beat_intent_check.py novels/NNN_作品名 --scene ch01-001 --paren-check
+
+# 設計書の章項で、括弧の外に残る欠如を一覧する（助言）
+uv run python tools/novel_beat_intent_check.py novels/NNN_作品名 --design-check
 ```
 
-実行後、見つかった Beat と語、intent の全文、直し方（何を見て・数えて・触って知るのかを書く。口にするなら台詞の中身を書く）が表示されます。助言なので、見つかっても終了コードは 0 です。作品フォルダが無いときは 2 です。
+実行後、見つかった Beat と語、intent の全文、直し方（何を見て・数えて・触って知るのかを書く。口にするなら台詞の中身を書く）が表示されます。認識の動詞と `--design-check` は助言なので、これだけでは終了コードは 0 です。`--paren-check` の error があるときは 1、作品フォルダが無いときや `--design-check` で設計書が無いときは 2 です。
 
 ---
 

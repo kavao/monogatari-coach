@@ -49,7 +49,10 @@ import prose_signals as ps  # noqa: E402
 from novel_glossary import first_chapter_in  # noqa: E402
 from novel_punctuation_metrics import measure_text  # noqa: E402
 from writer_profiles import UNSPECIFIED_IDS, WriterProfile, WriterProfileError, get_profile  # noqa: E402
-from writing_bridge.context_build import select_core_lines  # noqa: E402
+from writing_bridge.context_build import (  # noqa: E402
+    INSTRUCTION_NOT_PROSE,
+    select_core_lines,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT_DIR = "beat_draft"
@@ -171,7 +174,9 @@ class Materials:
     def background(self, show: set[str]) -> str:
         parts = ["# 資料"]
         if self.forbidden:
-            parts.append("forbidden: " + ", ".join(self.forbidden))
+            parts.append(
+                INSTRUCTION_NOT_PROSE + "\n\nforbidden: " + ", ".join(self.forbidden)
+            )
         parts += self.parts_before_characters
         parts.append(characters_reduced(self.character_md, show))
         parts += self.parts_after_characters
@@ -199,7 +204,12 @@ def build_materials(work: Path, scene_id: str, forbidden: list[str], leaves: lis
             raise BeatDraftError(f"--leaf のファイルが無い: {leaf}")
         leaf_texts.append(_read(path))
     if leaf_texts:
-        after.append("# 創作技法（起草で使う葉）\n\n" + "\n\n".join(leaf_texts))
+        after.append(
+            "# 創作技法（起草で使う葉）\n\n"
+            + INSTRUCTION_NOT_PROSE
+            + "\n\n"
+            + "\n\n".join(leaf_texts)
+        )
     after.append(glossary_rules())
     return Materials(
         work=work,
@@ -303,7 +313,12 @@ def beat_prompt(
         line["text"] for line in select_core_lines(core_lines or [], beat.get("core"))
     ]
     if notes:
-        notes_block = "技法の使い方:\n" + "\n".join(f"- {note}" for note in notes) + "\n\n"
+        notes_block = (
+            "技法の使い方:\n"
+            f"- {INSTRUCTION_NOT_PROSE}\n"
+            + "\n".join(f"- {note}" for note in notes)
+            + "\n\n"
+        )
     return (
         materials.background(show)
         + "\n\n---\n\n# これまでの本文\n\n"
