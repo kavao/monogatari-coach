@@ -70,10 +70,29 @@ NEGATION_STATEFUL_RULES = frozenset(
         "repeat_tamama",
     }
 )
+HOOK_STATEFUL_RULES = frozenset({"hook_paragraph_end"})
 # ファイル内の地の文で、否定文末の比率がこれを超えたら warning（計画 Phase 3）
 NEGATION_END_RATIO = 0.15
 # 「たまま」を含む段落の比率がこれを超えたら warning
 TAMAMA_PARAGRAPH_RATIO = 0.40
+# 地の文の段落末が引き型に当たる比率がこれを超えたら warning（計画 20261208）
+HOOK_PARAGRAPH_RATIO = 0.25
+# 仕上げで散らす判断。lint は 25% 以下でも件数と比率を info で出す
+HOOK_PARAGRAPH_SCATTER_RATIO = 0.20
+_HOOK_LAST_SENTENCE = [
+    re.compile(pattern)
+    for pattern in (
+        r"だけが",
+        r"が先(?:に|です|だ|にある)",
+        r"残(?:る|った|って|いる|いた)",
+        r"(?:動かない|止まっている|止まる|消えた|消える)",
+        r"(?:手元に|外にある|(?<!そ)のまま)",
+        r"より先に",
+    )
+]
+_HOOK_SENTENCE_SPLIT = re.compile(r"(?<=[。！？」])")
+# 段落末の文から、行内の台詞を除く（台詞で閉じるのは散らしであり、偏りではない）
+_HOOK_INLINE_DIALOGUE = re.compile(r"「[^」]*」|『[^』]*』")
 _DIALOGUE_SPAN = re.compile(r"「[^」]*」|『[^』]*』")
 _SENTENCE_SPLIT = re.compile(r"(?<=[。！？])")
 _TRAILING_PUNCT = re.compile(r"[。！？]+$")
@@ -400,14 +419,19 @@ def lint_file(
              for number, line in enumerate(text.splitlines(), start=1)]
     notice = load_notice_definition(work_dir_for(path))
 
-    # paragraph_indent / padding_repeated_phrase / 否定系は stateful なので通常の regex ループから分離する
-    stateful = {"paragraph_indent", "padding_repeated_phrase"} | NEGATION_STATEFUL_RULES
+    # paragraph_indent / padding_repeated_phrase / 否定系 / 段落末引き型は stateful
+    stateful = (
+        {"paragraph_indent", "padding_repeated_phrase"}
+        | NEGATION_STATEFUL_RULES
+        | HOOK_STATEFUL_RULES
+    )
     regex_rules = [r for r in active_rules if r.id not in stateful]
     indent_rule = next((r for r in active_rules if r.id == "paragraph_indent"), None)
     repeat_rule = next((r for r in active_rules if r.id == "padding_repeated_phrase"), None)
     negation_end_rule = next((r for r in active_rules if r.id == "negation_sentence_end"), None)
     tense_rule = next((r for r in active_rules if r.id == "negation_tense_mismatch"), None)
     tamama_rule = next((r for r in active_rules if r.id == "repeat_tamama"), None)
+    hook_rule = next((r for r in active_rules if r.id == "hook_paragraph_end"), None)
 
     for lineno, raw_line in enumerate(lines, start=1):
         if should_skip_line(raw_line, skip_patterns):
@@ -453,6 +477,10 @@ def lint_file(
     if tamama_rule:
         issues.extend(
             _check_repeat_tamama(lines, tamama_rule, skip_patterns, allowlist, rel_path)
+        )
+    if hook_rule:
+        issues.extend(
+            _check_hook_paragraph_end(lines, hook_rule, skip_patterns, allowlist, rel_path)
         )
 
     return issues
@@ -629,6 +657,81 @@ def _check_repeat_tamama(
             file=rel_path,
             line=first_line,
             matched=f"{ratio:.1%}（{hits}/{total}）",
+        )
+    ]
+
+
+def is_dialogue_line(line: str) -> bool:
+    stripped = line.lstrip(_INDENT_CHAR + " \t")
+    return stripped.startswith(_DIALOGUE_OPEN)
+
+
+def last_sentence(text: str) -> str:
+    """地の文の最後の文を返す。行内の台詞は除く（台詞で閉じるのは散らしであり偏りではない）。"""
+    prose = _HOOK_INLINE_DIALOGUE.sub("", text).strip()
+    parts = [part.strip() for part in _HOOK_SENTENCE_SPLIT.split(prose) if part.strip()]
+    return parts[-1] if parts else ""
+
+
+def is_hook_sentence(sentence: str) -> bool:
+    return any(pattern.search(sentence) for pattern in _HOOK_LAST_SENTENCE)
+
+
+def _check_hook_paragraph_end(
+    lines: list[str],
+    rule: RuleDef,
+    skip_patterns: list[re.Pattern[str]],
+    allowlist: list[re.Pattern[str]],
+    rel_path: str,
+) -> list[Issue]:
+    """地の文の段落末が引き型に当たる比率。25%超で warning、それ以外は info（0件含む）。"""
+    total = 0
+    hits = 0
+    first_line = 0
+    first_matched = ""
+    for lineno, raw_line in enumerate(lines, start=1):
+        if not raw_line.strip():
+            continue
+        if not _usable_line(raw_line, skip_patterns, allowlist):
+            continue
+        if is_dialogue_line(raw_line):
+            continue
+        total += 1
+        last = last_sentence(raw_line.strip())
+        if last and is_hook_sentence(last):
+            hits += 1
+            if first_line == 0:
+                first_line = lineno
+                first_matched = last
+    if total == 0:
+        return []
+    ratio = hits / total
+    matched = f"{ratio:.1%}（{hits}/{total}）"
+    if first_matched:
+        matched = f"{matched} {first_matched}"
+    if ratio > HOOK_PARAGRAPH_RATIO:
+        return [
+            Issue(
+                level=rule.level,
+                rule_id=rule.id,
+                message=rule.message,
+                file=rel_path,
+                line=first_line or 1,
+                matched=matched,
+            )
+        ]
+    return [
+        Issue(
+            level="info",
+            rule_id=rule.id,
+            message=(
+                f"地の文段落末の引き型 {ratio:.1%}（{hits}/{total}）。"
+                f"仕上げの散らし判断は {HOOK_PARAGRAPH_SCATTER_RATIO:.0%} 超。"
+                f"警告は {HOOK_PARAGRAPH_RATIO:.0%} 超。"
+            ),
+            file=rel_path,
+            line=first_line or 1,
+            matched=matched,
         )
     ]
 

@@ -334,6 +334,16 @@ rules:
       「たまま」を含む段落が段落数の 40% を超えている。
       持続は要所に残し、ほかは動作の区切りへ戻す
 
+  # ── I. 段落末の引き型（計画 20261208 Phase 4）────────────────
+  # patterns が空。Python 側が地の文の段落末だけを数える。台詞行は除外。
+  # 閾値は章（ファイル）単位 25% 超で warning。それ以外は件数と比率を info（0件含む。仕上げの20%判定用）。地の文が無いファイルは出さない。--strict には入れない。
+  - id: hook_paragraph_end
+    level: warning
+    patterns: []
+    message: >-
+      地の文の段落末が同じ引き型（残る／先に／のまま 等）に寄っている（章内 25% 超）。
+      章末と山場を残し、ほかは動作・事実・台詞渡しへ開く。--strict の完了条件にはしない
+
 # ────────────────────────────────────────────
 # プロファイル（--profile で選択）
 # ────────────────────────────────────────────
@@ -389,6 +399,11 @@ profiles:
       - negation_tense_mismatch
       - author_note_leak
       - repeat_tamama
+
+  hook:
+    description: "地の文の段落末の引き型偏り（25%超は warning、0件含む件数と比率は info）。仕上げの散らし用。--strict には入れない"
+    rules:
+      - hook_paragraph_end
 
   status:
     description: "章末ステータス（CHAPTER_STATUS）の候補抽出。本文に数値のステータスを書いた行。info のみで --strict を落とさない"

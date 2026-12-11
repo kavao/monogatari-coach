@@ -837,13 +837,22 @@ uv run python tools/novel_text_rewrite_lint.py novels/NNN_作品名 --profile fu
 
 `author_note_leak` は error です。「今回は」「読者」「上限」など一般の小説でも使われうる語は単独では検出しません。否定文末 15% 超と「たまま」40% 超は warning で、初稿の完了条件にはしません。
 
+作業用の `_how_to/novel_text_rewrite_rules.yaml` がある環境で hook を有効にするには、雛形から次の定義を反映します。`hook` は `full` に入れません（`--require-text-lint` が `strict` を付けるため、warning が error に昇格して既存作品の執筆前チェックが落ちます）。
+
+1. `rules` に `hook_paragraph_end` を追加します。
+2. `profiles.hook` を追加します。
+3. `profiles.full.rules` へは追加しません。
+
+段落末の引き型 25% 超は warning です。25% 以下（0件を含む）でも件数と比率は info で出ます。地の文が無いファイルは出ません。仕上げで散らす判断は 20% 超です。数字は手がかりで、章末と山場を残す判断は読んで決めます。
+
 **推奨ワークフロー（全体）**:
 
 | 段階 | コマンド | 意味 |
 |------|----------|------|
 | 執筆直後 | `grammar --fix-dry-run` → `grammar --fix` → `grammar` | 誤打の機械校正（**清書の代わりではない**） |
-| 清書前 | `--profile full` | A〜E・スロップ・否定の総合チェック |
+| 清書前 | `--profile full` | A〜E・スロップ・否定の総合チェック（hook は含まない） |
 | 清書前（否定だけ） | `--profile negation` | 否定文末比率・時制混在・制作指示混入 |
+| 仕上げ（段落末） | `--profile hook` | 地の文の段落末の引き型。25% 超は warning、件数と比率は info。散らし判断は 20% 超。`full` と `--strict` には入れない |
 | 清書後 | `--strict`（既定 `default`） | 清書完了ゲート |
 
 ```bash
