@@ -33,11 +33,11 @@ globs: [".rulesync/**", "tools/**", "docs/**", "_workingspace/**", "rulesync.jso
 - 章別実文字数の一覧を置くときは `_meta.md` I.1「章別文字数」を正本とする。数値は `novel_char_count.py`。設計書の想定尺は目標であり在庫ではない。
 - 小説本文の初稿・場面追記は、対象ファイルに対する `tools/novel_punctuation_metrics.py --gate` が成功してから完了とする。`writing_bridge` の `publish --dry-run` が句読点 fail なら正本を書かない。本番 `publish` 後は `report.json` の句読点記録を正とし、失敗でも本文は戻さない。未達なら完了報告しない。
 - 小説本文の執筆・清書完了は、対象章を一意に解決したうえで `design_specification.md` の確定出来事を突き合わせ、`_meta.md` に `更新` / `差分なし` / `未完了` の証跡を残してから報告する。解決不能と書込失敗は完了としない。手順はスキル `novel-story-reflection`。
-- METRON / CHRONOS ON の本文を保存したときは、完了報告に **`計測済み` / `未計測`** を必ず明記する。執筆接続の run 証跡（`_work/writing/`、古い作品は `_writing/`）が無い本文は未計測として扱い、未計測のまま完了報告した章では後続章へ進まない。未計測の保存と完了は両立しない。
+- METRON / CHRONOS ON の本文を保存したときは、完了報告に **`計測済み` / `未計測`** を必ず明記する。執筆接続の run 証跡（`_work/writing/` など）が無い本文は未計測とし、未計測の章から後続章へ進まない。初稿・場面追記では未計測の保存と完了は両立しない。
 - ユーザーが第X章だけを指定したときは1章で停止する。第X〜Y章の明示範囲または複数章の列挙は各章を1章ずつ直列に完了させ、指定終端で停止する。失敗・stale・escalated・ユーザー停止では後続章へ進まない。
 - ファイルを変えた作業事実は `_workingspace/log/YYYYMM.md` へ追記し、次回以降も使う判断理由は `_workingspace/diary/YYYYMM.md` へ追記する。作品の config.md が `AUDIT_LOG | OFF` なら、明示時を除き査証ログを追記しない。
-- 新規の漫画ページ `manga/pages/*.yaml` は `schema_version: "1.1"` で作り、`layout_geometry`（コマ数と一致する矩形）と `render_instruction.text_mode`（`generate` / `letter_later` / `none`）を省略しない。欠けていれば作成完了としない。既存 1.0 は読み取り互換で残し、1.1 の欄を足すときは `tools/novel_manga_ir_migrate.py` で先に移行する（移行は矩形と `text_mode` を書かない）。
-- 読み進み（Reader Walk）は作品評価を採点せず、既読範囲の感想を `_reader/walk/<session_id>/journal.md` へ追記し、同じセッションディレクトリの `state.md` を更新してから完了とする。定量化を有効にした場合だけ、評価点ではないペルソナ反応メタデータを同じ `journal.md` に残し、完了前に `tools/novel_reader_walk_check.py` で検証する。未読を先読みしない。`walk/` 直下の旧形式は移行時だけ扱う。
+- 新規の漫画ページ `manga/pages/*.yaml` は `schema_version: "1.1"` で作り、`layout_geometry`（コマ数と一致する矩形）と `render_instruction.text_mode`（`generate` / `letter_later` / `none`）を省略しない。欠けていれば作成完了としない。既存 1.0 は読み取り互換。1.1 への移行は `workflow-specification.md` の Manga Tag Mode の手順。
+- 読み進み（Reader Walk）は採点せず、既読範囲の感想を `_reader/walk/<session_id>/journal.md` へ追記し、同じセッションの `state.md` を更新してから完了とする。未読を先読みしない。定量化と旧形式は `workflow-specification.md` の評価の保存先の項。
 
 ## Consistency Audit
 
@@ -111,7 +111,7 @@ globs: [".rulesync/**", "tools/**", "docs/**", "_workingspace/**", "rulesync.jso
 - 正本反映は `permissions.publish` がある run の `publish` だけ。手編集で `_novel_text` を置換しない。`FINAL.md` だけでは完了にしない。
 - ON の新規場面は、ハッシュ一致の active run が無ければ `prepare` から始める。進めないターンは `_novel_text` を増やさず「未計測／要対応」で止める。
 - セッション開始ゲート: ON の作品で本文を書く前に `novel_project_check <作品> --check-inspection-layers` を実行し、未計測章があれば新規章を起草せず後追い計測を先に済ませる。
-- 清書は自動計測しない。ON の作品で清書した章は計測が古くなり、後追い計測で戻す。詳細は `workflow-specification.md`「執筆接続（writing_bridge）の詳細」。
+- 清書は自動計測しない。ON で清書した章は計測が古い（未計測）が清書は完了。次章の前に後追い計測で戻す。詳細は `workflow-specification.md`「執筆接続（writing_bridge）の詳細」。
 
 ## Plan Mode の完了
 
@@ -129,6 +129,14 @@ globs: [".rulesync/**", "tools/**", "docs/**", "_workingspace/**", "rulesync.jso
 ## goal モード
 
 - goal（完了条件つきの自律実行）で依頼されても、承認ゲートと第0層は緩和しない。事前承認は goal 文に明記した項目だけ有効で、git・外部送信・課金・秘密情報は明示された範囲でだけ扱う。手順と完了報告は スキル `novel-goal-mode`、人間向けの説明は `docs/workflow/goal-mode.md`。
+
+## 入口
+
+- 既定は Friendly。Native は名前どおり。明示は推定より優先。手順は `friendly-entry`。
+
+## 評価した版と今の本文
+
+- 評価後に本文が変わったら、その評価は変更前の稿。手順は `novel-review-loop`。
 
 ## ルールとドキュメント
 

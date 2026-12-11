@@ -18,9 +18,13 @@ globs: ["**/*"]
 5. 明示されない外部送信、git add / commit / push、課金を伴う本番生成は実行しない。
 6. `.rulesync/`、`docs/`、`_how_to.example/`、`tools/` の役割を混同しない。
 7. 成果物の完了は正本への書込みと確認後だけ報告する。
-8. ファイルを変える作業や作品の作業では、現在のモードと次手を短く報告する（製品・IDE・モデルの質問や雑談では要らない）。ファイルを変えたセッションでは査証ログを追記する。質問・読み取り・書き込み前に止まる dry-run だけの会話では追記しない。対象作品の config.md に `AUDIT_LOG | OFF` があるときも追記しない。ユーザーが明示したときは、どちらの場合も追記する。
+8. ファイルを変える作業や作品の作業では、今の入口と作業と次手を短く報告する（書式: `入口: Friendly ／ 作業: 清書`。製品・IDE・モデルの質問や雑談では要らない）。ファイルを変えたセッションでは査証ログを追記する。質問・読み取り・書き込み前に止まる dry-run だけの会話では追記しない。対象作品の config.md に `AUDIT_LOG | OFF` があるときも追記しない。ユーザーが明示したときは、どちらの場合も追記する。
 
 このファイルは会話の入口に最初から載っている。この内容を確かめるために `overview.md` を Read・検索しない。
+
+## 入口
+
+既定は Friendly（作者の言葉のまま受け、中で作業へ振り分け、話の言葉で返す）。Native は名前どおり扱う。切り替えと依頼の読み分けはスキル `friendly-entry`。
 
 ## 条件別ルーティング
 
@@ -34,16 +38,17 @@ globs: ["**/*"]
 | 原資料を作品形式へ展開する | `source-material-intake`、`novel-code-allocate` |
 | 時期が過ぎた・状況が変わった作品を改訂版として分岐する、比較用に分岐する、元と枝を比べる | `novel-revision-branch`（元は残し `051a_` を兄弟に作る。dry-run で範囲を見せて止まる。Gate B は再実施しない） |
 | 小説本文を書き、追記し、清書する | `novel-project-readiness`、`novel-text-file-output`、必要に応じ `novel-refinement-output` |
-| 本文を「清書して」「冗長を減らして」と頼まれる | `novel-refinement-output`（引き締め清書。会話の自然化が未実施なら先に通す） |
+| 本文を「清書して」「冗長を減らして」と頼まれる | 入口で読む。Friendly の「清書して」は `friendly-entry`（評価ループ）。Native と「清書だけ」「冗長を減らして」は `novel-refinement-output`（引き締め清書。会話の自然化が未実施なら先に通す） |
 | 本文の会話を「自然な日本語に」と頼まれる | `novel-refinement-output`（会話の自然化。清書ではない。章項の口語化ではない） |
 | 本文に「〇〇を足して」と指示される | `novel-refinement-output`（指示加筆。指示を承認とみなし、書いたあとで `novel-story-reflection` で設計へ同期） |
-| 本文が「薄い」「量が足りない」「深めて」と頼まれる | `novel-refinement-output`（全体の深化。増やしてから、足した部分を清書） |
+| 本文が「薄い」「量が足りない」「深めて」と頼まれる | `novel-refinement-output`（全体の深化。増やしてから、足した部分を清書）。Friendly の METRON ON は goal の外では `publish` のあとターンを分け、仕上げは次の「仕上げて」（`friendly-entry`） |
 | 設計の章出来事を「どうしてがわかるように」「動機が見えるように」直す | `novel-planning`（因果検査の単独起動。Gate B は再実施しない）。設計か本文かが取れないときは一言確かめる |
 | 設計の章出来事・あらすじの抽象を「誰が何をしたか分かる文に」直す | `novel-planning` の口語化（概念比喩検査と台詞検査。Gate B は再実施しない） |
 | 設計の章項の「しない」を括弧に分ける | `novel-planning`（執筆注の括弧分け。Gate B は再実施しない） |
 | 章項に人物の考え・推理・伏線の意味を括弧で書き手へ渡す | `novel-planning`（章項の裏の注。`_meta.md` に「裏の注: 使う」がある作品だけ。Gate B は再実施しない） |
 | 人物の性格欄を「ほぐして」「圧縮された性格を解釈して」直す | `novel-character-profile` の層分け（気質だけを性格に残し、出来事は設計の章項へ戻す。Gate B は再実施しない） |
 | 本文を「わかりやすく」「読みやすく」直す | `novel-refinement-output`（清書として扱い、`world_glossary.md` の規則5・6を読み直す） |
+| 章を仕上げる・評価して直す | `novel-review-loop`（Friendly の1章一回り。章番号が無いときの章の決め方は `friendly-entry`。Native の「清書だけ」は `novel-refinement-output`） |
 | キャラクター、漫画、挿絵、表紙を扱う | `manga-prompt-ir`、対象の Tag / Illustration / Cover スキル |
 | 画像を生成する | `forge-txt2img` と `image-provider`。dry-run 後、ユーザー承認を得る |
 | 下読み、採点、整合性監査をする | `novel-reader-output` または `novel-evaluation-output`。一貫性監査は設定（design）と本文（text）を分ける |

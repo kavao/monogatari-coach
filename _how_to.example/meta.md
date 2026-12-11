@@ -435,6 +435,7 @@ First Reader（足切り）・Interest Check・Editor Score・Consistency Audit 
 - **総合点**: （XX / 100）
 - **判定**: （読むべき / 読まなくていい）
 - **ファイルパス**: `novels/<作品>/_reader/YYYYMMDD_HHMM.md`
+- **本文との関係**: （例: 評価のあと変更なし / 評価のあとに本文を変更（ループ仕上げ YYYYMMDD_HHMM）。この点数は変更前の稿のもの）
 
 ## 3. 最新 Interest Check
 - **日時**: （YYYYMMDD）
@@ -442,11 +443,12 @@ First Reader（足切り）・Interest Check・Editor Score・Consistency Audit 
 - **ファイルパス**: `novels/<作品>/_reader/interest_YYYYMMDD.md`
 
 ## 4. 評価履歴（改訂前後の推移）
-| 日時 | ゲート | 総合点 | 判定 | ファイル |
-|------|--------|--------|------|---------|
-| （例: 20260608_1430） | G1 | 62 / 100 | 読むべき | `_reader/20260608_1430.md` |
-| （例: 20261004_1030） | Consistency Audit (design) | — | 矛盾2→0 / 要確認2 / 軽微1 | `_reader/consistency_design_20261004_1030.md` |
-| （例: 20261004_1100） | Consistency Audit (text) | — | 矛盾1 / 要確認0 / 軽微3 | `_reader/consistency_text_20261004_1100.md` |
+| 日時 | ゲート | 総合点 | 判定 | ファイル | 備考 |
+|------|--------|--------|------|---------|------|
+| （例: 20260608_1430） | G1 | 62 / 100 | 読むべき | `_reader/20260608_1430.md` | |
+| （例: 20261004_1030） | Consistency Audit (design) | — | 矛盾2→0 / 要確認2 / 軽微1 | `_reader/consistency_design_20261004_1030.md` | |
+| （例: 20261004_1100） | Consistency Audit (text) | — | 矛盾1 / 要確認0 / 軽微3 | `_reader/consistency_text_20261004_1100.md` | |
+| （例: 20261208_1400） | G2 | 75 / 100 | 読むべき | `_reader/20261208_1400.md` | ループ評価2（仕上げ前の稿） |
 
 ---
 
