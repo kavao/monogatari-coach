@@ -15,7 +15,7 @@ First Reader Mode と Interest Check Mode で、評価結果の所在を曖昧�
 
 ## 創作技法契約
 
-既定は **評価は契約外**。工程正本（`reader.md` / `standard_reader.md`）は selected に無くても読む。ユーザーが契約に照らすと明示したときだけ再読する。`pack_id` があるときは先に `novel_howto_contract_check.py --strict`。終了コード 0 以外は評価を始めず未完了。0 のときだけ `--json` の `present` を再読する。完了報告に「評価は契約外（工程正本のみ）」または再読した葉の拠り所1句を書く。
+既定は **評価は契約外**。工程正本（`reader.md` / `standard_reader.md`）は selected に無くても読む。ユーザーが契約に照らすと明示したときだけ再読する。`pack_id` があるときは先に `novel_howto_contract_check.py --strict`。終了コード 0 以外は評価を始めず未完了。0 のときだけ `--json` の `present` を再読する。完了報告に「評価は契約外（工程正本のみ）」または再読した葉の拠り所1句を書く（Friendly の評価ループの中ではチャットへは書かず、評価ファイルの備考に残す。下の「チャットで返すもの」）。
 
 ## 保存先（必須）
 
