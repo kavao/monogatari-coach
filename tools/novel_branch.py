@@ -45,6 +45,7 @@ _TOOLS_DIR = Path(__file__).resolve().parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
+from fs_retry import rename_retry  # noqa: E402
 import novel_code_allocate as nca  # noqa: E402
 
 SCOPES = ("skeleton", "skeleton_text", "full")
@@ -580,7 +581,7 @@ def apply_fork(plan: ForkPlan, *, novels_root: Path, note: str | None = None, to
     try:
         with _StoryReflectionGuard(trunk):
             _copy_into_staging(plan, trunk, staging, trunk_parsed.digits, note, today)
-            staging.rename(target)
+            rename_retry(staging, target)
             created = True
             try:
                 trunk_meta_status = _record_on_trunk(trunk, plan, today)

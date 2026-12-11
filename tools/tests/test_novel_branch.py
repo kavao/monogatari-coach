@@ -12,6 +12,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 
+import fs_retry  # noqa: E402
 import novel_branch as nb  # noqa: E402
 import novel_code_allocate as nca  # noqa: E402
 
@@ -69,11 +70,19 @@ def _trunk(novels: Path, *, metron: str = "ON") -> Path:
     return work
 
 
+_DIR_NOISE = frozenset({".DS_Store", "desktop.ini", "Thumbs.db", "ehthumbs.db"})
+
+
 @pytest.fixture()
 def novels(tmp_path: Path) -> Path:
     root = tmp_path / "novels"
     root.mkdir()
     return root
+
+
+def _visible_names(path: Path) -> list[str]:
+    """空ディレクトリ判定から OS が足すゴミファイルを外す。"""
+    return sorted(p.name for p in path.iterdir() if p.name not in _DIR_NOISE)
 
 
 def _rels(plan: nb.ForkPlan) -> set[str]:
@@ -133,13 +142,14 @@ def test_apply_creates_branch_and_links(novels: Path) -> None:
     result = nb.apply_fork(plan, novels_root=novels, note="発表から時間がたった", today="2026-11-23")
 
     branch = novels / "051a_元"
-    assert result["verify"]["ok"], result["verify"]["issues"]
+    assert result["verify"]["ok"], result["verify"]
     config = (branch / "config.md").read_text(encoding="utf-8")
     assert "| novel_ID | 051 |\n| branch | a |\n| parent_ID | 051 |\n| branch_reason | revision |\n| 作品名 |" in config
     assert (trunk / "config.md").read_text(encoding="utf-8") == _CONFIG.format(metron="ON")
     assert (branch / "_work" / "metron").is_dir()
-    assert not any((branch / "_work" / "metron").iterdir())
-    assert (branch / "_reader").is_dir() and not any((branch / "_reader").iterdir())
+    assert _visible_names(branch / "_work" / "metron") == []
+    assert (branch / "_reader").is_dir()
+    assert _visible_names(branch / "_reader") == []
     assert not (branch / "_metron").exists()
     assert not (branch / "_story_reflection_op.json").exists()
 
@@ -159,8 +169,32 @@ def test_apply_creates_branch_and_links(novels: Path) -> None:
     assert (trunk / "_novel_text_backup" / "_meta_v001.md").read_text(encoding="utf-8") == _META
 
     # 採番は分岐で消費しない
-    assert nca.scan_novels(novels)["next_code"] == 52
-    assert nca.scan_novels(novels)["duplicates"] == []
+    scanned = nca.scan_novels(novels)
+    assert scanned["next_code"] == 52, scanned
+    assert scanned["duplicates"] == []
+
+
+def test_apply_retries_access_denied_rename(novels: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(fs_retry.time, "sleep", lambda _delay: None)
+    trunk = _trunk(novels)
+    plan = nb.build_fork_plan(trunk, novels_root=novels, reason="revision")
+    real_rename = fs_retry.os.rename
+    calls = {"n": 0}
+
+    def flaky(src: object, dst: object) -> None:
+        if ".forking" in Path(src).name:
+            calls["n"] += 1
+            if calls["n"] < 3:
+                error = PermissionError(13, "Access is denied")
+                error.winerror = 5
+                raise error
+        real_rename(src, dst)
+
+    monkeypatch.setattr(fs_retry.os, "rename", flaky)
+    result = nb.apply_fork(plan, novels_root=novels, today="2026-11-23")
+    assert calls["n"] == 3
+    assert result["verify"]["ok"], result["verify"]
+    assert (novels / "051a_元").is_dir()
 
 
 def test_second_branch_gets_b_and_does_not_copy_trunk_history(novels: Path) -> None:

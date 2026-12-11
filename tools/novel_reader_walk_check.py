@@ -477,6 +477,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from console_io import configure_stdio_utf8
+
+    configure_stdio_utf8()
     args = build_parser().parse_args(argv)
     resolution, resolution_issue = _resolve_target(args.target, allow_legacy_root=args.legacy_root)
     if resolution_issue is not None:

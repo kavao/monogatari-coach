@@ -13,6 +13,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 
+import fs_retry  # noqa: E402
 import novel_work_migrate as nwm  # noqa: E402
 from work_paths import legacy_location, migration_marker, new_location, resolve_unit  # noqa: E402
 
@@ -152,6 +153,31 @@ def test_rename_failure_on_first_move_changes_nothing(tmp_path: Path, monkeypatc
     assert error.value.code == "IN_USE"
     assert _snapshot(legacy_location(work, "writing", SCENE)) == before
     assert resolve_unit(work, "writing", SCENE).layout == "legacy"
+    _no_leftovers(work)
+
+
+def test_placement_retries_winerror_5_rename(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(fs_retry.time, "sleep", lambda _delay: None)
+    work = _work(tmp_path)
+    real_rename = fs_retry.os.rename
+    calls = {"n": 0}
+
+    def flaky(source: object, target: object) -> None:
+        src = Path(source)
+        dst = Path(target)
+        placing = ".migrating" in src.parts and dst == new_location(work, "writing", SCENE)
+        if placing:
+            calls["n"] += 1
+            if calls["n"] < 3:
+                error = PermissionError(13, "Access is denied")
+                error.winerror = 5
+                raise error
+        real_rename(source, target)
+
+    monkeypatch.setattr(fs_retry.os, "rename", flaky)
+    nwm.migrate_unit(work, nwm.Unit("writing", SCENE))
+    assert calls["n"] == 3
+    assert resolve_unit(work, "writing", SCENE).layout == "new"
     _no_leftovers(work)
 
 
