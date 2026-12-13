@@ -36,6 +36,7 @@ from image_provider_novel_manga_batch import (  # noqa: E402
     load_dotenv,
     load_yaml,
     merge_panel_negative_prompt,
+    NovelaiReferenceResolution,
     novelai_reference_job_fields,
     repo_root,
     resolve_novelai_reference,
@@ -255,7 +256,7 @@ def preview_merged_params(
     )
 
     root_cfg = load_root_config(root / "config" / "image_generation.json")
-    dotenv_map = load_dotenv(root / ".env")
+    dotenv_map = {} if "precise_references" in payload else load_dotenv(root / ".env")
     provider_cfg = get_provider_cfg(root_cfg, provider, dotenv_map=dotenv_map)
     return merge_provider_defaults(provider, provider_cfg, payload, root=root)
 
@@ -298,6 +299,8 @@ def run_provider_job(
     resolution: str | None,
     novelai_ref_fields: dict[str, Any],
     dry_run: bool,
+    precise_args=None,
+    job_count: int = 1,
     grok_image_quality: str | None = None,
 ) -> int:
     payload = build_job_payload(
@@ -310,6 +313,19 @@ def run_provider_job(
         grok_image_quality=grok_image_quality,
     )
 
+    approval = []
+    if "precise_references" in payload:
+        import novelai_precise
+
+        if precise_args is None:
+            return 2
+        try:
+            merged = preview_merged_params(root, provider, payload)
+            novelai_precise.check_job(root, payload, precise_args, job_count, merged=merged)
+        except (OSError, ValueError, KeyError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        approval = novelai_precise.approval_args(precise_args.approve_sha256, precise_args.measure_anlas)
     if dry_run:
         print(f"  [{job['prefix']}] -> {job['output_dir']}")
         print(f"    prompt_formatter: {job['prompt_formatter']}")
@@ -317,11 +333,12 @@ def run_provider_job(
         omitted = job.get("negative_omitted", [])
         print(f"    negative omitted: {', '.join(omitted) if omitted else '(none)'}")
         try:
-            merged = preview_merged_params(root, provider, payload)
+            if "precise_references" not in payload:
+                merged = preview_merged_params(root, provider, payload)
             print(f"    width×height: {merged.get('width')}×{merged.get('height')}")
             if merged.get("model"):
                 print(f"    resolved_model: {merged['model']}")
-            ref_count = len(merged.get("reference_image_multiple") or [])
+            ref_count = len(merged.get("precise_references") or merged.get("reference_image_multiple") or [])
             if provider == "novelai":
                 print(f"    novelai_reference_images: {ref_count}")
                 if ref_count:
@@ -359,6 +376,7 @@ def run_provider_job(
                 "--params",
                 str(tf_path),
                 "--json",
+                *approval,
             ],
             cwd=str(root),
             capture_output=True,
@@ -447,7 +465,17 @@ def main(argv: list[str] | None = None) -> int:
         metavar="OLD=NEW",
         help="生成時タグ置換（例: childlike_mature=toddler）。複数指定可",
     )
-    args = parser.parse_args(argv)
+    import novelai_precise
+
+    args = novelai_precise.parse_batch_args(parser, argv)
+    precise = args.novelai_precise_reference_id is not None
+    if precise and not args.dry_run and not args.approve_sha256:
+        print(novelai_precise.BLOCKED, file=sys.stderr)
+        return 2
+    if precise:
+        args.model = args.model or "v5-full"
+        args.aspect_ratio = args.aspect_ratio or "book_cover"
+        args.resolution = args.resolution or "2k"
 
     root = repo_root()
     novel = args.novel_dir
@@ -532,15 +560,19 @@ def main(argv: list[str] | None = None) -> int:
     novelai_ref_fields: dict[str, Any] = {}
     novelai_ref_source = ""
     try:
-        novelai_ref = resolve_novelai_reference(
-            list(args.novelai_reference_image_paths or []),
-            root,
-            novel_dir=novel,
-            portion_id=args.novelai_portion_id,
-            cli_strength=args.novelai_reference_strength,
-            cli_information_extracted=args.novelai_reference_information_extracted,
-        )
-    except FileNotFoundError as exc:
+        precise_fields = novelai_precise.batch_fields(args, novel, provider)
+        if precise:
+            novelai_ref = NovelaiReferenceResolution([], 1.0, 1.0, "Vibe off (precise)")
+        else:
+            novelai_ref = resolve_novelai_reference(
+                list(args.novelai_reference_image_paths or []),
+                root,
+                novel_dir=novel,
+                portion_id=args.novelai_portion_id,
+                cli_strength=args.novelai_reference_strength,
+                cli_information_extracted=args.novelai_reference_information_extracted,
+            )
+    except (FileNotFoundError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
@@ -571,7 +603,7 @@ def main(argv: list[str] | None = None) -> int:
     if resolution is not None and provider in _GROK_FAMILY:
         print(f"resolution: {resolution}")
     print_provider_param_notes(provider, aspect_ratio=aspect_ratio, resolution=resolution)
-    if provider == "novelai":
+    if provider == "novelai" and not precise:
         ref_n = len(novelai_ref.paths)
         print(f"novelai_reference: {ref_n} file(s) (source={novelai_ref_source})")
         if ref_n:
@@ -592,6 +624,13 @@ def main(argv: list[str] | None = None) -> int:
                 f"（{', '.join(conflicts)}）。replace 後に omit されます",
                 file=sys.stderr,
             )
+    if precise:
+        try:
+            novelai_precise.check_batch(root, precise_fields, len(jobs), args)
+        except (ValueError, KeyError, OSError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        novelai_ref_fields = precise_fields
     print(f"jobs: {len(jobs)}")
     if negative_omit:
         print(f"omit_negative_tags: {', '.join(negative_omit)}")
@@ -607,6 +646,8 @@ def main(argv: list[str] | None = None) -> int:
             resolution=resolution,
             novelai_ref_fields=novelai_ref_fields,
             dry_run=args.dry_run,
+            precise_args=args,
+            job_count=len(jobs),
             grok_image_quality=args.grok_image_quality,
         )
         if code != 0:

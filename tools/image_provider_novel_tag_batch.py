@@ -641,7 +641,13 @@ def main(argv: list[str] | None = None) -> int:
         metavar="FLOAT",
         help="NovelAI information_extracted 乗数。--workflow より CLI が優先",
     )
-    args = p.parse_args(argv)
+    import novelai_precise
+
+    args = novelai_precise.parse_batch_args(p, argv)
+    precise = args.novelai_precise_reference_id is not None
+    if precise and not args.dry_run and not args.approve_sha256:
+        print(novelai_precise.BLOCKED, file=sys.stderr)
+        return 2
 
     root = repo_root()
     novel = args.novel_dir
@@ -682,6 +688,10 @@ def main(argv: list[str] | None = None) -> int:
         if novelai_ref_ie is None and wf.get("information_extracted") is not None:
             novelai_ref_ie = float(wf["information_extracted"])
         print(f"workflow={args.workflow!r} を適用しました", file=sys.stderr)
+        if precise:
+            args.novelai_portion_id = novelai_portion_id
+            args.novelai_reference_strength = novelai_ref_strength
+            args.novelai_reference_information_extracted = novelai_ref_ie
 
     try:
         provider = resolve_batch_provider(root, args.provider)
@@ -742,20 +752,25 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     from image_provider_novel_manga_batch import (  # noqa: E402
+        NovelaiReferenceResolution,
         novelai_reference_job_fields,
         resolve_novelai_reference,
     )
 
     try:
-        novelai_ref = resolve_novelai_reference(
-            [],
-            root,
-            novel_dir=novel,
-            portion_id=novelai_portion_id,
-            cli_strength=novelai_ref_strength,
-            cli_information_extracted=novelai_ref_ie,
-        )
-    except FileNotFoundError as e:
+        precise_fields = novelai_precise.batch_fields(args, novel, provider)
+        if precise:
+            novelai_ref = NovelaiReferenceResolution([], 1.0, 1.0, "Vibe off (precise)")
+        else:
+            novelai_ref = resolve_novelai_reference(
+                [],
+                root,
+                novel_dir=novel,
+                portion_id=novelai_portion_id,
+                cli_strength=novelai_ref_strength,
+                cli_information_extracted=novelai_ref_ie,
+            )
+    except (FileNotFoundError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
 
@@ -768,6 +783,13 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"novel : {novel}")
     print(f"provider: {provider}")
+    if precise:
+        try:
+            novelai_precise.check_batch(root, precise_fields, len(jobs), args)
+        except (ValueError, KeyError, OSError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        novelai_ref_fields = precise_fields
     print(f"jobs  : {len(jobs)}")
     if run_layers.prepend_tags:
         print(f"prepend_tags: {', '.join(run_layers.prepend_tags)}")
@@ -795,10 +817,11 @@ def main(argv: list[str] | None = None) -> int:
         )
     if args.workflow:
         print(f"workflow: {args.workflow}")
-    print(
-        f"novelai_reference: {len(novelai_ref.paths)} file(s) "
-        f"(source={novelai_ref.source})"
-    )
+    if not precise:
+        print(
+            f"novelai_reference: {len(novelai_ref.paths)} file(s) "
+            f"(source={novelai_ref.source})"
+        )
     if novelai_ref.paths:
         print(
             f"  strength_multiplier={novelai_ref.strength} "
@@ -837,6 +860,12 @@ def main(argv: list[str] | None = None) -> int:
         if novelai_ref_fields:
             payload.update(novelai_ref_fields)
 
+        if precise:
+            try:
+                novelai_precise.check_job(root, payload, args, len(jobs))
+            except (OSError, ValueError, KeyError) as exc:
+                print(f"error: {exc}", file=sys.stderr)
+                return 2
         if args.dry_run:
             print(f"  [{job['prefix']}] -> {job['output_dir']}")
             print(f"    prompt[:120]: {payload['prompt'][:120]}...")
@@ -863,7 +892,8 @@ def main(argv: list[str] | None = None) -> int:
 
         try:
             r = subprocess.run(
-                [sys.executable, str(provider_cli), "--params", str(tf_path), "--json"],
+                [sys.executable, str(provider_cli), "--params", str(tf_path), "--json",
+                 *novelai_precise.approval_args(args.approve_sha256, args.measure_anlas)],
                 cwd=str(root),
                 capture_output=True,
                 text=True,

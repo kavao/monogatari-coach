@@ -42,8 +42,10 @@ from pathlib import Path
 from typing import Any
 
 try:
+    import novelai_precise
     from image_edit.contracts import validate_ordered_image_inputs
 except ModuleNotFoundError:  # pragma: no cover - package import fallback
+    from tools import novelai_precise
     from tools.image_edit.contracts import validate_ordered_image_inputs  # type: ignore
 
 # ポーション／Vibe 以外の参照画像（PNG 等）に importInfo が無いときの内部既定
@@ -1456,6 +1458,19 @@ def merge_provider_defaults(
     params: dict[str, Any],
     root: Path | None = None,
 ) -> dict[str, Any]:
+    if any(k.startswith("director_reference_") for k in params):
+        raise ValueError("director_reference_* の直接指定には対応していません")
+    if "precise_references" in params:
+        if provider != "novelai":
+            raise ValueError("精密参照は NovelAI 専用です")
+        if (any(v for k, v in params.items() if k.startswith("reference_"))
+                or params.get("image_inputs") or params.get("image")):
+            raise ValueError("精密参照と Vibe / 他の画像入力は併用できません")
+        if "fidelity" in params:
+            raise ValueError("V5 の精密参照には Fidelity を指定できません")
+        params = {"model": "nai-diffusion-5-full", "steps": 24, "split_pipe_characters": True, **params}
+        if not params.keys() & {"width", "height", "aspect_ratio", "aspect_ratio_preset"}:
+            params.update(width=832, height=1216)
     width_default = provider_cfg["default_width"]
     height_default = provider_cfg["default_height"]
     if provider == "forge":
@@ -1677,6 +1692,11 @@ def merge_provider_defaults(
             if opt_int in params:
                 out[opt_int] = int(params[opt_int])
         root_path = root or repo_root()
+        if "precise_references" in params:
+            out["precise_references"] = novelai_precise.prepare(
+                params["precise_references"], root_path, out["model"], out["action"]
+            )
+            return out
         refs = load_novelai_reference_images(params, root_path)
         if refs:
             out["reference_image_multiple"] = refs
@@ -1971,6 +1991,12 @@ def build_novelai_payload(
         if opt_int in merged:
             parameters[opt_int] = int(merged[opt_int])
 
+    if "precise_references" in merged:
+        refs = merged["precise_references"]
+        if (not novelai_precise.supported(refs, model_id, merged["count"])
+                or action != "generate" or parameters["reference_image_multiple"]):
+            raise ValueError(novelai_precise.BLOCKED)
+        parameters.update(novelai_precise.v5_full_style_fields(model_id, refs))
     input_text = str(merged["prompt"])
     if _novelai_uses_v4_condition(model_id):
         combined_uc = _novelai_combine_uc(model_id, uc_eff, str(merged["negative_prompt"]))
@@ -2290,6 +2316,11 @@ def save_novelai_response(
         if not images_bin:
             raise RuntimeError("NovelAI zip 応答から画像を抽出できませんでした")
 
+    precise = "precise_references" in merged
+    if precise:
+        if len(images_bin) != 1:
+            raise ValueError("精密参照の応答枚数が一致しません")
+        payload = _redact_large_payload_values(payload)
     min_png = int(provider_cfg.get("min_png_bytes", 512))
     for idx, (name, png_bytes) in enumerate(images_bin, start=1):
         if len(png_bytes) < min_png:
@@ -2300,7 +2331,22 @@ def save_novelai_response(
         suffix = Path(name).suffix or ".png"
         png_path = out_dir / f"{stem}{suffix}"
         meta_path = out_dir / f"{stem}.json"
-        png_path.write_bytes(png_bytes)
+        if precise:
+            from PIL import Image
+
+            # Strip provider metadata, including any embedded reference image.
+            with Image.open(io.BytesIO(png_bytes)) as image:
+                if image.format != "PNG" or image.size != (merged["width"], merged["height"]):
+                    raise ValueError("精密参照の応答形式または寸法が不正です")
+                clean = image.convert("RGBA" if "A" in image.getbands() else "RGB")
+                clean.info.clear()
+            png_path = out_dir / f"{stem}.png"
+            with png_path.open("xb") as stream:
+                clean.save(stream, format="PNG")
+            with Image.open(png_path) as check:
+                check.verify()
+        else:
+            png_path.write_bytes(png_bytes)
         meta = {
             "provider": "novelai",
             "novelai_payload_request": payload,
@@ -2681,7 +2727,8 @@ def save_openrouter_image_api_response(
 
 def _redact_large_payload_values(value: Any) -> Any:
     if isinstance(value, dict):
-        return {k: _redact_large_payload_values(v) for k, v in value.items()}
+        return {k: _redact_large_payload_values(v) for k, v in value.items()
+                if k != "director_reference_images"}
     if isinstance(value, list):
         return [_redact_large_payload_values(v) for v in value]
     if isinstance(value, str) and len(value) > 240 and _is_probably_base64(value):
@@ -2703,8 +2750,166 @@ def print_dry_run(provider: str, api_url: str, payload: dict[str, Any]) -> None:
     )
 
 
+def precise_plan(merged, root, measure):
+    """Bind the approval to the actual request, resolved files and optional balance reads."""
+    refs = merged["precise_references"]
+    report = novelai_precise.preview(refs, merged["model"], merged["count"])
+    prefix = merged["file_prefix"]
+    if (
+        not prefix
+        or Path(prefix).name != prefix
+        or prefix in (".", "..")
+        or ":" in prefix
+    ):
+        raise ValueError("file_prefix はファイル名のみ指定してください")
+    directory = (root / merged["output_dir"]).resolve()
+    basis = [novelai_precise.IMAGE_URL, str(directory), merged]
+    seed = merged["seed"]
+    if seed is None:
+        # Stable across preview, batch subprocess and approval. Use --seed for a fresh draw.
+        seed = (
+            int(
+                hashlib.sha256(json.dumps(basis, sort_keys=True).encode()).hexdigest()[
+                    :8
+                ],
+                16,
+            )
+            >> 1
+        )
+    if type(seed) is not int or not 0 <= seed <= 2**32 - 1:
+        raise ValueError("seed は 0～4294967295 の整数で指定してください")
+    basis.append(novelai_precise.BALANCE_URL if measure else None)
+    payload = None
+    if report["sendable"]:
+        payload = build_novelai_payload(merged, seed_for_request=seed)
+        basis.append(payload)
+    report.update(
+        output_dir=str(directory),
+        file_prefix=prefix,
+        seed=seed,
+        measure_anlas=measure,
+        width=merged["width"],
+        height=merged["height"],
+        steps=merged["steps"],
+        sampler=merged["sampler_name"],
+        prompt_preview=str(merged["prompt"])[:120],
+        plan_sha256=hashlib.sha256(
+            json.dumps(basis, sort_keys=True).encode()
+        ).hexdigest(),
+    )
+    if _precise_marker(report).exists():
+        report["sendable"] = False
+        report["notes"].append(
+            "同じ条件は試行済みです。別の1枚には新しい seed を指定してください。"
+        )
+    return report, payload
+
+
+def _precise_marker(report):
+    return (
+        Path(report["output_dir"]) / ".precise" / (report["plan_sha256"] + ".attempt")
+    )
+
+
+def _novelai_balance(headers):
+    status, raw, _ = http_get_bytes(novelai_precise.BALANCE_URL, 20, headers=headers)
+    if status != 200:
+        raise ValueError("balance")
+    steps = parse_json_response(raw)["trainingStepsLeft"]
+    values = [steps[k] for k in ("fixedTrainingStepsLeft", "purchasedTrainingSteps")]
+    if not all(type(x) is int and x >= 0 for x in values):
+        raise ValueError("balance")
+    return sum(values)
+
+
+def run_precise(root, cfg, merged, args):
+    try:
+        report, payload = precise_plan(merged, root, args.measure_anlas)
+    except (OSError, ValueError, TypeError) as exc:
+        print(f"精密参照の準備に失敗しました ({type(exc).__name__})", file=sys.stderr)
+        return 2
+    if args.dry_run:
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 0
+    if payload is None or args.approve_sha256 != report["plan_sha256"]:
+        print("承認条件が一致しません。" + novelai_precise.BLOCKED, file=sys.stderr)
+        return 2
+    out_dir = Path(report["output_dir"])
+    marker = _precise_marker(report)
+    if not report["sendable"]:
+        print("同じ承認での再送信を停止しました。", file=sys.stderr)
+        return 2
+    token = resolve_env_value("NOVELAI_ACCESS_TOKEN", load_dotenv(root / ".env"))
+    if not token:
+        print(missing_auth_message("NOVELAI_ACCESS_TOKEN"), file=sys.stderr)
+        return 2
+    headers = dict(cfg.get("default_request_headers") or {})
+    headers["Authorization"] = f"Bearer {token}"
+    before = delta = None
+    if args.measure_anlas:
+        try:
+            before = _novelai_balance(headers)
+        except Exception:
+            print("残高照会に失敗。画像送信なし。", file=sys.stderr)
+            return 2
+        if before < report["additional_anlas"]:
+            print("参照加算分の残高不足。画像送信なし。", file=sys.stderr)
+            return 2
+    try:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.touch(exist_ok=False)
+    except OSError:
+        print("試行記録を作成できないため送信しません。", file=sys.stderr)
+        return 2
+    try:
+        status, raw, result_headers = http_post_json(
+            novelai_precise.IMAGE_URL,
+            payload,
+            float(cfg.get("timeout_sec", 300)),
+            headers=headers,
+        )
+        if status != 200:
+            raise RuntimeError("HTTP failure")
+        saved = save_novelai_response(
+            raw=raw,
+            headers=result_headers,
+            merged=merged,
+            payload=payload,
+            seed_i=report["seed"],
+            provider_cfg=cfg,
+            out_dir=out_dir,
+        )
+    except Exception as exc:
+        # Error bodies may echo image bytes. Never log them or retry a paid POST.
+        print(
+            "精密参照の通信・保存失敗。再送なし。",
+            type(exc).__name__,
+            getattr(exc, "code", ""),
+            file=sys.stderr,
+        )
+        return 5
+    finally:
+        if before is not None:
+            try:
+                delta = before - _novelai_balance(headers)
+                print(f"生成前後の残高差: {delta} Anlas", file=sys.stderr)
+            except Exception:
+                print("生成後の残高差は未確認です。再送なし。", file=sys.stderr)
+    if args.json:
+        print(
+            json.dumps(
+                dict(ok=True, provider="novelai", saved=saved, anlas_delta=delta),
+                ensure_ascii=False,
+            )
+        )
+    else:
+        print(saved[0]["png"])
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="画像 provider 実行（Forge / NovelAI / Grok / OpenAI）")
+    novelai_precise.add_approval_options(parser)
     parser.add_argument(
         "--config",
         type=Path,
@@ -2803,7 +3008,12 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     root_cfg = load_root_config(cfg_path)
-    dotenv_map = load_dotenv(root / ".env")
+    precise = "precise_references" in params or any(k.startswith("director_reference_") for k in params)
+    if ((precise and (args.probe or (not args.dry_run and not args.approve_sha256)))
+            or (not precise and (args.approve_sha256 is not None or args.measure_anlas))):
+        print(novelai_precise.BLOCKED, file=sys.stderr)
+        return 2
+    dotenv_map = {} if precise else load_dotenv(root / ".env")
     provider = resolve_provider_name(
         root_cfg=root_cfg,
         args_provider=args.provider,
@@ -2850,6 +3060,8 @@ def main(argv: list[str] | None = None) -> int:
         print(str(e), file=sys.stderr)
         return 2
 
+    if precise:
+        return run_precise(root, provider_cfg, merged, args)
     out_dir = ensure_output_dir(root, merged["output_dir"])
     log_path = root / "logs" / "image_provider_generate.log"
     base_seed = merged["seed"] if merged["seed"] is not None else random.randint(1, 2**31 - 1)

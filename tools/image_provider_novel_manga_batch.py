@@ -501,7 +501,7 @@ def preview_merged_params(root: Path, provider: str, payload: dict[str, Any]) ->
     )
 
     root_cfg = gen_load_root_config(root / "config" / "image_generation.json")
-    dotenv_map = gen_load_dotenv(root / ".env")
+    dotenv_map = {} if provider == "novelai" else gen_load_dotenv(root / ".env")
     provider_cfg = get_provider_cfg(root_cfg, provider, dotenv_map=dotenv_map)
     return merge_provider_defaults(provider, provider_cfg, payload, root=root)
 
@@ -3210,7 +3210,13 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="作品 _meta.yaml に登録された workflows 一覧を表示して終了",
     )
-    args = p.parse_args(argv)
+    import novelai_precise
+
+    args = novelai_precise.parse_batch_args(p, argv, has_seed=True)
+    precise = args.novelai_precise_reference_id is not None
+    if precise and not args.dry_run and not args.approve_sha256:
+        print(novelai_precise.BLOCKED, file=sys.stderr)
+        return 2
 
     root = repo_root()
     novel = args.novel_dir
@@ -3379,19 +3385,23 @@ def main(argv: list[str] | None = None) -> int:
         bool(args.step2_paraphrase),
         bool(args.no_step2_paraphrase),
     )
-    omit_panel_background = resolve_omit_panel_background(
-        bool(args.omit_panel_background), root
-    )
+    omit_panel_background = bool(args.omit_panel_background)
+    if not precise:
+        omit_panel_background = resolve_omit_panel_background(omit_panel_background, root)
     try:
-        novelai_ref = resolve_novelai_reference(
-            list(args.novelai_reference_image_paths or []),
-            root,
-            novel_dir=novel,
-            portion_id=args.novelai_portion_id,
-            cli_strength=args.novelai_reference_strength,
-            cli_information_extracted=args.novelai_reference_information_extracted,
-        )
-    except FileNotFoundError as e:
+        precise_fields = novelai_precise.batch_fields(args, novel, provider)
+        if precise:
+            novelai_ref = NovelaiReferenceResolution([], 1.0, 1.0, "Vibe off (precise)")
+        else:
+            novelai_ref = resolve_novelai_reference(
+                list(args.novelai_reference_image_paths or []),
+                root,
+                novel_dir=novel,
+                portion_id=args.novelai_portion_id,
+                cli_strength=args.novelai_reference_strength,
+                cli_information_extracted=args.novelai_reference_information_extracted,
+            )
+    except (FileNotFoundError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
     novelai_ref_paths = novelai_ref.paths
@@ -3415,11 +3425,12 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         omit_panel_background = False
-    include_panel_summary = resolve_include_panel_summary(
-        cli_no_flag=bool(args.no_include_panel_summary),
-        root=root,
-        source=args.source,
-    )
+    if precise:
+        include_panel_summary = args.source == "step1-panels" and not args.no_include_panel_summary
+    else:
+        include_panel_summary = resolve_include_panel_summary(
+            cli_no_flag=bool(args.no_include_panel_summary), root=root, source=args.source,
+        )
     try:
         novel_mask = load_novel_mask_rules(
             novel,
@@ -3529,6 +3540,13 @@ def main(argv: list[str] | None = None) -> int:
             )
         else:
             print(f"aspect_ratio: {aspect_effective} (manga page default)")
+    if precise:
+        try:
+            novelai_precise.check_batch(root, precise_fields, len(jobs), args)
+        except (ValueError, KeyError, OSError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        novelai_ref_fields = precise_fields
     print(f"jobs: {len(jobs)}")
     if negative_omit:
         print(f"omit_negative_tags: {', '.join(negative_omit)}")
@@ -3540,10 +3558,11 @@ def main(argv: list[str] | None = None) -> int:
         print("omit_panel_background: true (step1-panels)")
     if include_panel_summary and args.source == "step1-panels":
         print("include_panel_summary: true (panels[].summary_en をベースタグに併用)")
-    print(
-        f"novelai_reference: {len(novelai_ref_paths)} file(s) "
-        f"(source={novelai_ref_source})"
-    )
+    if not precise:
+        print(
+            f"novelai_reference: {len(novelai_ref_paths)} file(s) "
+            f"(source={novelai_ref_source})"
+        )
     if novelai_ref_paths:
         for ref in novelai_ref_paths:
             print(f"  - {ref}")
@@ -3653,6 +3672,12 @@ def main(argv: list[str] | None = None) -> int:
                     f"(model={merged.get('model')!r} profile={profile!r})",
                     file=sys.stderr,
                 )
+                return 2
+        if precise:
+            try:
+                novelai_precise.check_job(root, payload, args, len(jobs), merged=merged)
+            except (OSError, ValueError, KeyError) as exc:
+                print(f"error: {exc}", file=sys.stderr)
                 return 2
         if args.dry_run:
             print(f"  [{job['prefix']}] -> {out_dir_posix}")
@@ -3782,7 +3807,7 @@ def main(argv: list[str] | None = None) -> int:
 
         import time
         r = None
-        for retry_i in range(10):
+        for retry_i in range(1 if precise else 10):
             try:
                 child_env = os.environ.copy()
                 child_env["PYTHONIOENCODING"] = "utf-8"
@@ -3793,6 +3818,7 @@ def main(argv: list[str] | None = None) -> int:
                         "--params",
                         str(tf_path),
                         "--json",
+                        *novelai_precise.approval_args(args.approve_sha256, args.measure_anlas),
                     ],
                     cwd=str(root),
                     capture_output=True,
@@ -3801,7 +3827,7 @@ def main(argv: list[str] | None = None) -> int:
                     errors="replace",
                     env=child_env,
                 )
-                if r.returncode == 4: # Concurrent generation is locked
+                if not precise and r.returncode == 4: # Concurrent generation is locked
                     wait_sec = 20 if retry_i >= 5 else 10
                     print(f"info: {job['prefix']} (retry {retry_i+1}/10) - HTTP 429 Concurrent generation is locked. Waiting {wait_sec}s...", file=sys.stderr)
                     time.sleep(wait_sec)
