@@ -118,11 +118,66 @@ NovelAI 公式ドキュメントでは、User Settings の Account 画面にあ�
 NOVELAI_ACCESS_TOKEN=取得したPersistent API Token
 ```
 
+### NovelAI V5 精密参照
+
+「制服姿の立ち絵を1枚。standard を絵柄に使って、消費量も確認して」と依頼できます。Monogatari Coach は送信条件を提示し、承認後に生成します。
+
+**本番対応は V5 Full の通常生成、絵柄画像1枚、強度1.0、出力1枚です。** Curated、他の強度、人物・衣装・人物と絵柄の複合参照、複数参照や複数出力はプレビューまでです。ポーションと同時に使えません。精密参照を指定した場合は既定のポーションを読み込みません。
+
+共通の絵柄画像は `_how_to/image_refs/novelai/precise/style/standard.png` に置きます。配置だけで自動適用されることはありません。単発はリポジトリ直下を基準に、例えば次の内容を `params.json` に保存します。
+
+```json
+{
+  "provider": "novelai",
+  "model": "v5-full",
+  "prompt": "a sunlit herb garden, watercolor sky",
+  "output_dir": "outputs/novelai",
+  "count": 1,
+  "precise_references": [
+    {"path": "_how_to/image_refs/novelai/precise/style/standard.png", "type": "style", "strength": 1.0}
+  ]
+}
+```
+
+人物タグ、挿絵・表紙、漫画の場合は作品の `_meta.yaml` の既存の `novelai` に次の設定を加えます。既に `precise_reference_sets` がある場合は `standard_style` だけを追加します。画像パスの基準は作品フォルダです。
+
+```yaml
+novelai:
+  precise_reference_sets:
+    standard_style:
+      - path: ../../_how_to/image_refs/novelai/precise/style/standard.png
+        type: style
+        strength: 1.0
+```
+
+次の例はプレビューと承認後の生成を分けています。人物タグの例では、作品名と人物IDを実際のものに置き換えてください。
+
+```powershell
+# 単発の設定と見積もりを無通信で確認します
+uv run python tools/image_provider_generate.py --params params.json --measure-anlas --dry-run
+
+# 人物タグから紹介立ち絵を1件に絞る場合のプレビューです
+uv run python tools/image_provider_novel_tag_batch.py "novels/051_作品名" --provider novelai --only-char hero --variant-id 100_intro --novelai-precise-reference-id standard_style --measure-anlas --dry-run
+```
+
+`sendable` が `true` であること、参照画像、プロンプト、解像度、保存先、費用を確認してください。単発の例で承認した場合は、そのプレビューの `plan_sha256` を下のプレースホルダーに入れて実行します。
+
+```powershell
+# 承認した単発の1枚を生成し、残高差を表示します
+uv run python tools/image_provider_generate.py --params params.json --measure-anlas --approve-sha256 "<単発のplan_sha256>"
+```
+
+人物タグ用コマンドでも同様に、承認したコマンドの `--dry-run` を `--approve-sha256 "<そのplan_sha256>"` に置き換えます。挿絵と漫画では `--min-page` と `--max-page` などで1件に絞ります。画像・プロンプト・保存先などの変更時は再確認が必要です。出力先にPNGと設定JSONが保存されます。
+
+- 絵柄参照の追加分は1枚5 Anlasです。832×1216、24ステップでの実測例は合計5 Anlasでした。基本料は利用条件で変わります。`--measure-anlas` は任意です。生成前の照会に失敗すると送信を止め、生成後の照会に失敗すると差額を未確認として扱います。同時に別の生成を行うと残高差に含まれます。
+- 寸法とステップを省略した場合は832×1216、24ステップです。各入口の縦横比指定は優先されます。seed を省略すると同じ条件から同じ値を決めます。別の1枚を作るときは単発の `seed` または一括の `--seed` を変えてプレビューし直します。
+- 同一承認での再送信を防ぐため、送信直前に保存先の `.precise/` に試行記録を作ります。通信失敗時は課金の有無を確認してから次の生成を判断してください。
+
 ### NovelAI Vibe Transfer
 
 `tools/image_provider_generate.py` の NovelAI provider は、Vibe Transfer / ポーション用に `reference_image_paths` または `reference_image_multiple` を受け付けます。
 
-Vibe Transfer は NovelAI V5 では未提供です。参照画像があるジョブは、`model` を省略すると自動で `nai-diffusion-4-5-full` になります。V5 を明示したまま参照を付けるとエラーになります。
+このツールの Vibe Transfer 経路では、`model` を省略すると自動で `nai-diffusion-4-5-full` になります。V5 を明示して Vibe 用の画像を付けるとエラーになります。
 
 キャラタグ一括や通常のコマ生成の標準は **参照なしの `nai-diffusion-5-full`** です。作品 `_meta.yaml` の `portion_default` は `none` にします。フラット画風の Vibe が要るときだけ `--novelai-portion-id cross_flat` を付けます（そのジョブは V4.5 になります）。
 
