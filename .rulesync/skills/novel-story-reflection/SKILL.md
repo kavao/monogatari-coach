@@ -136,7 +136,7 @@ python tools/story_reflection_op.py lock-release novels/<作品>
 
 CLI の終了コード 0 以外は未完了。`確認済み` だけでは完了にしない。
 
-実文字数・状態は、`_meta.md` に「章別文字数」表があるときそれを在庫の正本とし、`novel_meta_char_table.py render` で該当章と合計を更新する。状態列は引き継ぎ、反映する章だけ次の基準で決める。`初稿`は清書（`novel-refinement-output`）を一度も当てていない章、`清書済`はその章の最後の本文変更が清書である章、`清書中`は清書のあとに加筆・手直しをした章（もう一度清書するかは作者が決める。完了報告で一度知らせるだけにし、清書を次手に勧めない・自動で始めない。「深めて」のあとで「仕上げて」を待つ章は除く。そちらは `novel-review-loop` の案内どおり「仕上げて」を次手にする）。`render` は既存の状態を引き継ぐだけで、`清書済` へは自動で変えない。設計書に「執筆スケジュール」等の表があるときは副本として同じ計測で更新してよい（空欄のままにしない）。章分割ファイルを足したときは章立て・スケジュールへ反映する。機械的なズレ検出には `python tools/novel_meta_char_table.py check novels/<作品>` と `python tools/novel_project_check.py <作品> --check-story-sync` を補助に使える。意味一致の正本にはしない。
+実文字数・状態は、`_meta.md` に「章別文字数」表があるときそれを在庫の正本とし、`novel_meta_char_table.py render` で該当章と合計を更新する。状態列は引き継ぎ、反映する章だけ次の基準で決める。`初稿`は清書（`novel-refinement-output`）を一度も当てていない章、`清書済`はその章の最後の本文変更が清書である章、`清書中`は清書のあとに加筆・手直しをした章（もう一度清書するかは作者が決める。完了報告で一度知らせるだけにし、清書を次手に勧めない・自動で始めない。「深めて」のあとで「仕上げて」を待つ章は除く。そちらは `novel-review-loop` の案内どおり「仕上げて」を次手にする）。全体の会話の見直し（`novel-refinement-output`）で手を入れた章は、状態を変えない。`render` は既存の状態を引き継ぐだけで、`清書済` へは自動で変えない。設計書に「執筆スケジュール」等の表があるときは副本として同じ計測で更新してよい（空欄のままにしない）。章分割ファイルを足したときは章立て・スケジュールへ反映する。機械的なズレ検出には `python tools/novel_meta_char_table.py check novels/<作品>` と `python tools/novel_project_check.py <作品> --check-story-sync` を補助に使える。意味一致の正本にはしない。
 
 ### 4. 査証ログへの記録
 - 対象作品の `config.md` に `AUDIT_LOG | OFF` があるときは追記しない。行なしまたは ON のときだけ、文字数と同期内容を `_workingspace/log/YYYYMM.md` に追記する（スキル **`workspace-audit-log`**）。`--novel novels/<作品>` を付ける。

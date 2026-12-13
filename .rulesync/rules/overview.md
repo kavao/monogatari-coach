@@ -9,6 +9,8 @@ globs: ["**/*"]
 
 このファイルは安全規則と参照先だけを定義する。長い手順はスキル、詳細な横断仕様は `workflow-specification.md`、人間向け操作は `docs/` を参照する。
 
+概念正本（`concepts.md`）がまだ会話に載っていなければ、作品・ルール・ツールの作業の前に読む。
+
 ## 第0層: 緩和不可の規則
 
 1. 作業前に、依頼内容・対象パス・変更種別・必要なスキルを分類する。
@@ -39,7 +41,7 @@ globs: ["**/*"]
 | 時期が過ぎた・状況が変わった作品を改訂版として分岐する、比較用に分岐する、元と枝を比べる | `novel-revision-branch`（元は残し `051a_` を兄弟に作る。dry-run で範囲を見せて止まる。Gate B は再実施しない） |
 | 小説本文を書き、追記し、清書する | `novel-project-readiness`、`novel-text-file-output`、必要に応じ `novel-refinement-output` |
 | 本文を「清書して」「冗長を減らして」と頼まれる | 入口で読む。Friendly の「清書して」は `friendly-entry`（評価ループ）。Native と「清書だけ」「冗長を減らして」は `novel-refinement-output`（引き締め清書。会話の自然化が未実施なら先に通す） |
-| 本文の会話を「自然な日本語に」と頼まれる | `novel-refinement-output`（会話の自然化。清書ではない。章項の口語化ではない） |
+| 本文の会話を「自然な日本語に」と頼まれる | `novel-refinement-output`（会話の自然化。清書ではない。章項の口語化ではない。全章なら全体の会話の見直し） |
 | 本文に「〇〇を足して」と指示される | `novel-refinement-output`（指示加筆。指示を承認とみなし、書いたあとで `novel-story-reflection` で設計へ同期） |
 | 本文が「薄い」「量が足りない」「深めて」と頼まれる | `novel-refinement-output`（全体の深化。増やしてから、足した部分を清書）。Friendly の METRON ON は goal の外では `publish` のあとターンを分け、仕上げは次の「仕上げて」（`friendly-entry`） |
 | 設計の章出来事を「どうしてがわかるように」「動機が見えるように」直す | `novel-planning`（因果検査の単独起動。Gate B は再実施しない）。設計か本文かが取れないときは一言確かめる |

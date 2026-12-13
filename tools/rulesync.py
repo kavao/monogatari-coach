@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -19,11 +20,17 @@ AGENTSMD_COMPATIBILITY_NOTICES = frozenset(
         "Target 'agentsmd' overwrites AGENTS.md, the file target 'codexcli' folds every non-root rule (and any appended localRoot body) into, so 'codexcli' is left with the root rule only. The last target in config order wins a shared file: list 'codexcli' after 'agentsmd' to keep the folded content (see \"Target Order and File Conflicts\" in the configuration guide).",
     }
 )
+# codexcli が畳み込んだ版の大きさの警告。その版は agentsmd が上書きするので書き出されない。
+# 書き出された AGENTS.md の実サイズは test_rulesync_router_contract.py が確かめる。
+CODEXCLI_FOLDED_SIZE_NOTICE = re.compile(
+    r"The generated codexcli root instruction file \(AGENTS\.md\) is \d+ bytes, over the 32768-byte default limit\. "
+)
 
 
 def is_expected_agentsmd_notice(line: str) -> bool:
     """Return whether a line is an intentional agentsmd compatibility notice."""
-    return line.rstrip("\r\n") in AGENTSMD_COMPATIBILITY_NOTICES
+    stripped = line.rstrip("\r\n")
+    return stripped in AGENTSMD_COMPATIBILITY_NOTICES or CODEXCLI_FOLDED_SIZE_NOTICE.match(stripped) is not None
 
 
 def main() -> int:

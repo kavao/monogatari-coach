@@ -162,6 +162,12 @@ def test_runner_suppresses_only_known_agentsmd_compatibility_notices() -> None:
     assert len(runner.AGENTSMD_COMPATIBILITY_NOTICES) == 4
     assert not runner.is_expected_agentsmd_notice("Target 'agentsmd' failed to write AGENTS.md.\n")
     assert not runner.is_expected_agentsmd_notice("A future Rulesync warning.\n")
+    folded = (
+        "The generated codexcli root instruction file (AGENTS.md) is 32845 bytes, over the 32768-byte default limit. "
+        "Codex CLI stops reading project `AGENTS.md` files once their combined size reaches the limit.\n"
+    )
+    assert runner.is_expected_agentsmd_notice(folded)
+    assert not runner.is_expected_agentsmd_notice("The generated AGENTS.md is 40000 bytes.\n")
 
 
 # Sections relocated from concepts.md into workflow-specification.md.

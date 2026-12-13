@@ -31,7 +31,7 @@ uv run python tools/rulesync.py generate --check
 
 ### `agentsmd` の既知通知
 
-Monocri は `agentsmd` を `AGENTS.md` の所有 target として使います。この target は skills・subagents・MCP を直接出力できませんが、他の target にはそれらが必要です。また、`codexcli` も `AGENTS.md` を書きますが、設定で最後に並ぶ `agentsmd` が上書きするため、`AGENTS.md` にはルートのルール（軽量ルーター）と参照リストだけが残ります。これは Codex の 32 KiB の上限に収めるための意図した動きです。
+Monocri は `agentsmd` を `AGENTS.md` の所有 target として使います。この target は skills・subagents・MCP を直接出力できませんが、他の target にはそれらが必要です。また、`codexcli` も `AGENTS.md` を書きますが、設定で最後に並ぶ `agentsmd` が上書きするため、`AGENTS.md` にはルートのルール（軽量ルーター）と参照リストだけが残ります。これは Codex の 32 KiB の上限に収めるための意図した動きです。`codexcli` が畳み込んだ版（書き出されない版）について Rulesync が出す 32 KiB 超えの警告は、`tools/rulesync.py` が表示しません。実際に書き出された `AGENTS.md` の大きさは下のテストが確かめます。ルーターの冒頭には、概念正本（`concepts.md`）が会話に載っていなければ作業の前に読む、という1行があります。参照リストのファイルは自動では読み込まれないためです。
 
 したがって `tools/rulesync.py` は、次の意図された動きを知らせる4行だけを非表示にします。
 
