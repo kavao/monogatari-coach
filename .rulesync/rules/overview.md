@@ -43,7 +43,7 @@ globs: ["**/*"]
 | 本文を「清書して」「冗長を減らして」と頼まれる | 入口で読む。Friendly の「清書して」は `friendly-entry`（評価ループ）。Native と「清書だけ」「冗長を減らして」は `novel-refinement-output`（引き締め清書。会話の自然化が未実施なら先に通す） |
 | 本文の会話を「自然な日本語に」と頼まれる | `novel-refinement-output`（会話の自然化。清書ではない。章項の口語化ではない。全章なら全体の会話の見直し） |
 | 本文に「〇〇を足して」と指示される | `novel-refinement-output`（指示加筆。指示を承認とみなし、書いたあとで `novel-story-reflection` で設計へ同期） |
-| 本文が「薄い」「量が足りない」「深めて」と頼まれる | `novel-refinement-output`（全体の深化。増やしてから、足した部分を清書）。Friendly の METRON ON は goal の外では `publish` のあとターンを分け、仕上げは次の「仕上げて」（`friendly-entry`） |
+| 本文が「薄い」「量が足りない」「深めて」と頼まれる | `novel-refinement-output`（全体の深化。増やしてから、足した部分を清書）。Friendly の仕上げがあるときは清書は仕上げの引き締めへ（`novel-review-loop`）。METRON ON は goal の外では `publish` のあとターンを分け、仕上げは次の「仕上げて」（`friendly-entry`） |
 | 設計の章出来事を「どうしてがわかるように」「動機が見えるように」直す | `novel-planning`（因果検査の単独起動。Gate B は再実施しない）。設計か本文かが取れないときは一言確かめる |
 | 設計の章出来事・あらすじの抽象を「誰が何をしたか分かる文に」直す | `novel-planning` の口語化（概念比喩検査と台詞検査。Gate B は再実施しない） |
 | 設計の章項の「しない」を括弧に分ける | `novel-planning`（執筆注の括弧分け。Gate B は再実施しない） |
