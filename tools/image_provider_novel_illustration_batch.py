@@ -294,38 +294,10 @@ def run_provider_job(
     provider: str,
     job: dict[str, str],
     *,
-    aspect_ratio: str | None,
-    model: str | None,
-    resolution: str | None,
-    novelai_ref_fields: dict[str, Any],
+    payload: dict[str, Any],
     dry_run: bool,
-    precise_args=None,
-    job_count: int = 1,
-    grok_image_quality: str | None = None,
+    approval: list[str],
 ) -> int:
-    payload = build_job_payload(
-        provider,
-        job,
-        aspect_ratio=aspect_ratio,
-        model=model,
-        resolution=resolution,
-        novelai_ref_fields=novelai_ref_fields,
-        grok_image_quality=grok_image_quality,
-    )
-
-    approval = []
-    if "precise_references" in payload:
-        import novelai_precise
-
-        if precise_args is None:
-            return 2
-        try:
-            merged = preview_merged_params(root, provider, payload)
-            novelai_precise.check_job(root, payload, precise_args, job_count, merged=merged)
-        except (OSError, ValueError, KeyError) as exc:
-            print(f"error: {exc}", file=sys.stderr)
-            return 2
-        approval = novelai_precise.approval_args(precise_args.approve_sha256, precise_args.measure_anlas)
     if dry_run:
         print(f"  [{job['prefix']}] -> {job['output_dir']}")
         print(f"    prompt_formatter: {job['prompt_formatter']}")
@@ -333,8 +305,7 @@ def run_provider_job(
         omitted = job.get("negative_omitted", [])
         print(f"    negative omitted: {', '.join(omitted) if omitted else '(none)'}")
         try:
-            if "precise_references" not in payload:
-                merged = preview_merged_params(root, provider, payload)
+            merged = preview_merged_params(root, provider, payload)
             print(f"    width×height: {merged.get('width')}×{merged.get('height')}")
             if merged.get("model"):
                 print(f"    resolved_model: {merged['model']}")
@@ -625,30 +596,35 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
     if precise:
-        try:
-            novelai_precise.check_batch(root, precise_fields, len(jobs), args)
-        except (ValueError, KeyError, OSError) as exc:
-            print(f"error: {exc}", file=sys.stderr)
-            return 2
         novelai_ref_fields = precise_fields
     print(f"jobs: {len(jobs)}")
     if negative_omit:
         print(f"omit_negative_tags: {', '.join(negative_omit)}")
 
+    try:
+        novelai_precise.validate_scope(jobs, args)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    prepared = []
     for job in jobs:
+        payload = build_job_payload(
+            provider, job, aspect_ratio=aspect_ratio, model=model, resolution=resolution,
+            novelai_ref_fields=novelai_ref_fields, grok_image_quality=args.grok_image_quality,
+        )
+        prepared.append((payload, job))
+    try:
+        planned = novelai_precise.batch_plan(root, prepared, args)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+    for index, (payload, context, approval) in enumerate(planned):
+        if precise and not args.dry_run and not novelai_precise.confirm_next(index, len(planned), payload["file_prefix"]):
+            return 2
         code = run_provider_job(
-            root,
-            provider_cli,
-            provider,
-            job,
-            aspect_ratio=aspect_ratio,
-            model=model,
-            resolution=resolution,
-            novelai_ref_fields=novelai_ref_fields,
-            dry_run=args.dry_run,
-            precise_args=args,
-            job_count=len(jobs),
-            grok_image_quality=args.grok_image_quality,
+            root, provider_cli, provider, context, payload=payload, dry_run=args.dry_run,
+            approval=novelai_precise.approval_args(approval, args.measure_anlas),
         )
         if code != 0:
             return code

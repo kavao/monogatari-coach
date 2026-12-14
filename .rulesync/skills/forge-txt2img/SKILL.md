@@ -182,7 +182,8 @@ HTTP 429 / 403 / 5xx などで失敗した場合は、**`.rulesync/rules/workflo
 - 描画時は **NovelAI 5** を選ぶ。既定モデルは **`nai-diffusion-5-full`**（alias `v5` / `novelai5`）。Curated は `v5-curated`。V4.5 に戻すときは `v4-5-full`。
 - キャラタグ一括など通常の txt2img は **Vibe なしの NovelAI 5**。作品 `_meta.yaml` の `portion_default` は **`none`**。Vibe を付けると V4.5 に落ちる。
 - **NovelAI V5 精密参照**は明示時だけ使う。「standard の絵柄」は `_how_to/image_refs/novelai/precise/style/standard.png` を `style` にする。用途が曖昧ならキャラ・絵柄・両方・衣装のどれかを聞く。単発は `precise_references`、人物タグ・挿絵・漫画は作品の登録済みセットを `--novelai-precise-reference-id` で選ぶ。消費確認を依頼されたら `--measure-anlas` をプレビューと本番の両方に付ける。
-- V5 Full・通常生成・絵柄1参照・強度1.0・1ジョブ1枚だけ送信可能。プレビューで画像、用途、強度、寸法、seed、保存先、追加料金と基本料の扱いを示す。`sendable: true` でユーザー承認を得た場合に限り、同じ条件で `--dry-run` を `--approve-sha256 <plan_sha256>` に置き換える。ハッシュは承認の代わりにはならない。複数ジョブは1件に絞って再提示。未対応構成での本番コマンド提示、参照を外す代替送信、有料の自動再試行はしない。入力例は `docs/image-generation/index.md`「NovelAI V5 精密参照」。
+- V5 Full・通常生成・絵柄1参照・強度1.0で送信可能。複数の人物・衣装・コマは既存の選択条件を使い、同一プロンプトの候補数は単発の `count` または一括の `--count` で指定する。プレビューで画像、用途、強度、寸法、seed、保存先、追加料金と基本料の扱いを示す。`sendable: true` でユーザー承認を得た場合に限り、同じ条件で `--dry-run` を `--approve-sha256 <plan_sha256>` に置き換える。ハッシュは承認の代わりにはならない。複数枚は計画全体のハッシュを使う。各画像は人が開始し、非対話時は対象番号を確認して `--item N` で1枚ずつ実行する。未対応構成での本番コマンド提示、参照を外す代替送信、有料の自動再試行はしない。入力例は `docs/image-generation/index.md`「NovelAI V5 精密参照」。
+- 1回の生成計画は合計10枚程度までとし、全ページの一括生成は対象外とする。
 - **Vibe Transfer / ポーション**（`reference_image_paths` または `reference_image_multiple`）は V5 未提供。`model` 未指定なら自動で **`nai-diffusion-4-5-full`**（`vibe_model`）。V5 を明示したまま参照を付けるとエラー。V4.5 画風が要るときだけ `--novelai-portion-id cross_flat`。
 - ページ生成の既定 provider は **`grok_pro` のまま**（NovelAI には切り替えない）。
 - params JSON か CLI で **`provider=novelai`** を選ぶ。

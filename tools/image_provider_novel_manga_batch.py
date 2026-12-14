@@ -3541,11 +3541,6 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(f"aspect_ratio: {aspect_effective} (manga page default)")
     if precise:
-        try:
-            novelai_precise.check_batch(root, precise_fields, len(jobs), args)
-        except (ValueError, KeyError, OSError) as exc:
-            print(f"error: {exc}", file=sys.stderr)
-            return 2
         novelai_ref_fields = precise_fields
     print(f"jobs: {len(jobs)}")
     if negative_omit:
@@ -3593,6 +3588,12 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
 
+    try:
+        novelai_precise.validate_scope(jobs, args)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    prepared = []
     for job in jobs:
         out_dir = Path(job["output_dir"])
         if args.subdir_by_page:
@@ -3673,12 +3674,18 @@ def main(argv: list[str] | None = None) -> int:
                     file=sys.stderr,
                 )
                 return 2
-        if precise:
-            try:
-                novelai_precise.check_job(root, payload, args, len(jobs), merged=merged)
-            except (OSError, ValueError, KeyError) as exc:
-                print(f"error: {exc}", file=sys.stderr)
-                return 2
+        prepared.append((payload, (job, out_dir, out_dir_posix, page_plan, page_manifest_path, merged)))
+
+    try:
+        planned = novelai_precise.batch_plan(root, prepared, args)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+    for index, (payload, context, approval) in enumerate(planned):
+        if precise and not args.dry_run and not novelai_precise.confirm_next(index, len(planned), payload["file_prefix"]):
+            return 2
+        job, out_dir, out_dir_posix, page_plan, page_manifest_path, merged = context
         if args.dry_run:
             print(f"  [{job['prefix']}] -> {out_dir_posix}")
             print(
@@ -3818,7 +3825,7 @@ def main(argv: list[str] | None = None) -> int:
                         "--params",
                         str(tf_path),
                         "--json",
-                        *novelai_precise.approval_args(args.approve_sha256, args.measure_anlas),
+                        *novelai_precise.approval_args(approval, args.measure_anlas),
                     ],
                     cwd=str(root),
                     capture_output=True,

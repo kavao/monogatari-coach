@@ -1451,7 +1451,7 @@ novel_prompt_ir_export_md.py --novelai-pipe-tags で tag/<romaji>.md を出力�
 - 承認・dry-run の横断正本は本ファイルの「画像生成: dry-run から本番まで」。
 - 完了扱いの横断正本は **`.rulesync/rules/concepts.md`** の「完了扱い条件」。
 - NovelAI の描画は既定で **NovelAI 5**（`nai-diffusion-5-full` / alias `v5` / `novelai5`）を選ぶ。V4.5 は Vibe Transfer があるジョブだけ。
-- V5 精密参照は明示時だけ使う。V5 Full の通常生成・絵柄参照1枚・強度1.0・出力1枚に限り、無通信プレビューと明示承認を経て送信する。他の構成はプレビューまで。Vibe の既定・代替参照を併用しない。入力と確認項目はスキル `image-provider` に従う。
+- V5 精密参照は明示時だけ使う。V5 Full の通常生成・絵柄参照1枚・強度1.0に限り、無通信プレビューと明示承認を経て送信する。他の構成はプレビューまで。Vibe の既定・代替参照を併用しない。入力と確認項目はスキル `image-provider` に従う。
 - 画像生成は必ず **`.env` / `config/image_generation.json` 確認 → `--dry-run` → ユーザー承認 → 本番 → 保存先のファイル確認** の順に進める。
 - `--dry-run` の結果を提示した時点では本番を実行しない。承認なしに `--dry-run` なしのコマンドへ進まない。
 - 運用の詳細・Flux 特有のパラメータ・例コマンドはスキル **`image-provider`（旧 `forge-txt2img`）**（`.rulesync/skills/forge-txt2img/SKILL.md`）および `docs/image-generation/` を参照する。

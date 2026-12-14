@@ -784,11 +784,6 @@ def main(argv: list[str] | None = None) -> int:
     print(f"novel : {novel}")
     print(f"provider: {provider}")
     if precise:
-        try:
-            novelai_precise.check_batch(root, precise_fields, len(jobs), args)
-        except (ValueError, KeyError, OSError) as exc:
-            print(f"error: {exc}", file=sys.stderr)
-            return 2
         novelai_ref_fields = precise_fields
     print(f"jobs  : {len(jobs)}")
     if run_layers.prepend_tags:
@@ -835,6 +830,12 @@ def main(argv: list[str] | None = None) -> int:
             if ri:
                 print(f"  reference_information_extracted_multiple={ri}")
 
+    try:
+        novelai_precise.validate_scope(jobs, args)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    prepared = []
     for job in jobs:
         job_layers: TagBatchLayers = job["tag_layers"]
         negative = compose_negative_prompt(
@@ -860,12 +861,18 @@ def main(argv: list[str] | None = None) -> int:
         if novelai_ref_fields:
             payload.update(novelai_ref_fields)
 
-        if precise:
-            try:
-                novelai_precise.check_job(root, payload, args, len(jobs))
-            except (OSError, ValueError, KeyError) as exc:
-                print(f"error: {exc}", file=sys.stderr)
-                return 2
+        prepared.append((payload, (job, negative_omitted)))
+
+    try:
+        planned = novelai_precise.batch_plan(root, prepared, args)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+    for index, (payload, context, approval) in enumerate(planned):
+        if precise and not args.dry_run and not novelai_precise.confirm_next(index, len(planned), payload["file_prefix"]):
+            return 2
+        job, negative_omitted = context
         if args.dry_run:
             print(f"  [{job['prefix']}] -> {job['output_dir']}")
             print(f"    prompt[:120]: {payload['prompt'][:120]}...")
@@ -893,7 +900,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             r = subprocess.run(
                 [sys.executable, str(provider_cli), "--params", str(tf_path), "--json",
-                 *novelai_precise.approval_args(args.approve_sha256, args.measure_anlas)],
+                 *novelai_precise.approval_args(approval, args.measure_anlas)],
                 cwd=str(root),
                 capture_output=True,
                 text=True,

@@ -297,10 +297,8 @@ def transport(monkeypatch):
     return posts
 
 
-@pytest.mark.parametrize("module", [tag, ill, manga])
-def test_style_approval(
-    module, sample, batch_jobs, tmp_path, monkeypatch, capsys, transport
-):
+@pytest.fixture
+def local_child(monkeypatch):
     def child(cmd, **kwargs):
         assert cmd[1].endswith("image_provider_generate.py")
         out, err = io.StringIO(), io.StringIO()
@@ -309,6 +307,12 @@ def test_style_approval(
         return subprocess.CompletedProcess(cmd, code, out.getvalue(), err.getvalue())
 
     monkeypatch.setattr(subprocess, "run", child)
+
+
+@pytest.mark.parametrize("module", [tag, ill, manga])
+def test_style_approval(
+    module, sample, batch_jobs, tmp_path, local_child, capsys, transport
+):
     args = [
         str(tmp_path),
         "--novelai-precise-reference-id",
@@ -423,3 +427,113 @@ def test_balance_failure_before_and_after(
     assert gen.main(approved) == 0 and len(transport) == 1
     result = json.loads(capsys.readouterr().out)
     assert result["anlas_delta"] is None and Path(result["saved"][0]["png"]).is_file()
+
+
+def preview_plan(module, args, capsys):
+    assert module.main(args + ["--dry-run"]) == 0
+    raw = capsys.readouterr().out
+    return json.JSONDecoder().raw_decode(raw[raw.index('{\n  "model"') :])[0]
+
+
+@pytest.mark.parametrize("module", [tag, ill, manga])
+def test_multi_plan(
+    module, sample, batch_jobs, local_child, tmp_path, monkeypatch, capsys, transport
+):
+    batch_jobs.append(
+        dict(batch_jobs[0], prefix="other", char_id="other", prompt="second", koma=2)
+    )
+    args = [
+        str(tmp_path),
+        "--novelai-precise-reference-id",
+        "standard_style",
+        "--seed",
+        "31",
+        "--count",
+        "2",
+    ]
+    report = preview_plan(module, args, capsys)
+    assert report["count"] == 4 and report["additional_anlas"] == 20
+    assert [r["seed"] for r in report["items"]] == [31, 32, 31, 32]
+    approved = args + ["--approve-sha256", report["plan_sha256"]]
+    batch_jobs[-1]["prompt"] = "changed"
+    assert module.main(approved + ["--item", "1"]) == 2 and not transport
+    batch_jobs[-1]["prompt"] = "second"
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda: "")
+    assert module.main(approved) == 0
+    assert [p["seed"] for p in transport] == [31, 32, 31, 32]
+    assert all(
+        p["n_samples"] == 1 and not p["reference_image_multiple"] for p in transport
+    )
+    assert module.main(approved + ["--item", "3"]) == 2 and len(transport) == 4
+    assert len(list(tmp_path.glob("test_*.png"))) == 2
+    assert len(list(tmp_path.glob("other_*.png"))) == 2
+
+
+def test_resume_single_prompt(sample, tmp_path, capsys, transport, monkeypatch):
+    params = tmp_path / "params.json"
+    params.write_text(
+        json.dumps(
+            dict(
+                provider="novelai",
+                prompt="test",
+                output_dir=str(tmp_path),
+                count=3,
+                precise_references=[dict(path=str(tmp_path / "a.png"), type="style")],
+            )
+        ),
+        encoding="utf-8",
+    )
+    args = ["--params", str(params)]
+    plan = preview_plan(gen, args, capsys)
+    approved = args + ["--approve-sha256", plan["plan_sha256"]]
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
+    assert gen.main(approved) == 2 and not transport
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda: "q")
+    assert gen.main(approved) == 2 and len(transport) == 1
+    assert gen.main(approved + ["--item", "1"]) == 2
+    assert gen.main(approved + ["--item", "4"]) == 2
+    assert gen.main(approved + ["--item", "2"]) == 0
+    assert [p["seed"] for p in transport] == [r["seed"] for r in plan["items"][:2]]
+
+
+@pytest.mark.parametrize("module", [ill, manga])
+def test_page_range_and_total(module, sample, tmp_path, batch_jobs, capsys):
+    batch_jobs.append(dict(batch_jobs[0], prefix="page2", page=2))
+    args = [str(tmp_path), "--novelai-precise-reference-id", "standard_style"]
+    assert module.main(args + ["--dry-run"]) == 2
+    args += ["--min-page", "1", "--max-page", "2", "--count"]
+    assert module.main(args + ["6", "--dry-run"]) == 2
+    assert preview_plan(module, args + ["5"], capsys)["count"] == 10
+
+
+def test_paid_failure_stops_remaining_images(
+    sample, tmp_path, batch_jobs, local_child, transport, capsys, monkeypatch
+):
+    args = [
+        str(tmp_path),
+        "--novelai-precise-reference-id",
+        "standard_style",
+        "--count",
+        "3",
+    ]
+    report = preview_plan(tag, args, capsys)
+    approved = args + ["--approve-sha256", report["plan_sha256"]]
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda: "")
+    post = gen.http_post_json
+    calls = []
+
+    def fail_second(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 2:
+            raise TimeoutError("private")
+        return post(*args, **kwargs)
+
+    monkeypatch.setattr(gen, "http_post_json", fail_second)
+    assert tag.main(approved) == 5
+    assert "private" not in capsys.readouterr().err
+    assert tag.main(approved + ["--item", "2"]) == 2
+    assert len(calls) == 2
+    assert len(transport) == 1

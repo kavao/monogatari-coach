@@ -2824,14 +2824,32 @@ def _novelai_balance(headers):
 
 def run_precise(root, cfg, merged, args):
     try:
+        entries = novelai_precise.plan_images(root, [merged], merged["count"], args)
+    except (OSError, ValueError, TypeError) as exc:
+        print(f"精密参照の条件・承認・試行記録を確認してください ({type(exc).__name__})", file=sys.stderr)
+        return 2
+    if args.dry_run:
+        return 0
+    saved, deltas = [], []
+    for index, (_, single, approval) in enumerate(entries):
+        if not novelai_precise.confirm_next(index, len(entries), single["file_prefix"]):
+            return 2
+        code = _send_precise(root, cfg, single, args, approval, saved, deltas)
+        if code:
+            return code
+    if args.json:
+        delta = None if None in deltas else sum(deltas)
+        print(json.dumps(dict(ok=True, provider="novelai", saved=saved, anlas_delta=delta), ensure_ascii=False))
+    return 0
+
+
+def _send_precise(root, cfg, merged, args, approval, results, deltas):
+    try:
         report, payload = precise_plan(merged, root, args.measure_anlas)
     except (OSError, ValueError, TypeError) as exc:
         print(f"精密参照の準備に失敗しました ({type(exc).__name__})", file=sys.stderr)
         return 2
-    if args.dry_run:
-        print(json.dumps(report, ensure_ascii=False, indent=2))
-        return 0
-    if payload is None or args.approve_sha256 != report["plan_sha256"]:
+    if payload is None or approval != report["plan_sha256"]:
         print("承認条件が一致しません。" + novelai_precise.BLOCKED, file=sys.stderr)
         return 2
     out_dir = Path(report["output_dir"])
@@ -2895,14 +2913,9 @@ def run_precise(root, cfg, merged, args):
                 print(f"生成前後の残高差: {delta} Anlas", file=sys.stderr)
             except Exception:
                 print("生成後の残高差は未確認です。再送なし。", file=sys.stderr)
-    if args.json:
-        print(
-            json.dumps(
-                dict(ok=True, provider="novelai", saved=saved, anlas_delta=delta),
-                ensure_ascii=False,
-            )
-        )
-    else:
+    results.extend(saved)
+    deltas.append(delta)
+    if not args.json:
         print(saved[0]["png"])
     return 0
 
@@ -3010,7 +3023,7 @@ def main(argv: list[str] | None = None) -> int:
     root_cfg = load_root_config(cfg_path)
     precise = "precise_references" in params or any(k.startswith("director_reference_") for k in params)
     if ((precise and (args.probe or (not args.dry_run and not args.approve_sha256)))
-            or (not precise and (args.approve_sha256 is not None or args.measure_anlas))):
+            or (not precise and (args.approve_sha256 is not None or args.measure_anlas or args.item is not None))):
         print(novelai_precise.BLOCKED, file=sys.stderr)
         return 2
     dotenv_map = {} if precise else load_dotenv(root / ".env")
@@ -3045,7 +3058,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     sys.stderr.flush()
 
-    max_c = int(provider_cfg.get("max_count", 4))
+    max_c = novelai_precise.MAX_IMAGES if precise else int(provider_cfg.get("max_count", 4))
     if merged["count"] < 1 or merged["count"] > max_c:
         print(f"count は 1〜{max_c} にしてください（現在: {merged['count']}）", file=sys.stderr)
         return 2

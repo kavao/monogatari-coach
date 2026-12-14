@@ -122,7 +122,7 @@ NOVELAI_ACCESS_TOKEN=取得したPersistent API Token
 
 「制服姿の立ち絵を1枚。standard を絵柄に使って、消費量も確認して」と依頼できます。Monogatari Coach は送信条件を提示し、承認後に生成します。
 
-**本番対応は V5 Full の通常生成、絵柄画像1枚、強度1.0、出力1枚です。** Curated、他の強度、人物・衣装・人物と絵柄の複合参照、複数参照や複数出力はプレビューまでです。ポーションと同時に使えません。精密参照を指定した場合は既定のポーションを読み込みません。
+**本番対応は V5 Full の通常生成、絵柄画像1枚、強度1.0です。** Curated、他の強度、人物・衣装・人物と絵柄の複合参照、複数参照はプレビューまでです。ポーションと同時に使えません。精密参照を指定した場合は既定のポーションを読み込みません。
 
 共通の絵柄画像は `_how_to/image_refs/novelai/precise/style/standard.png` に置きます。配置だけで自動適用されることはありません。単発はリポジトリ直下を基準に、例えば次の内容を `params.json` に保存します。
 
@@ -167,7 +167,20 @@ uv run python tools/image_provider_novel_tag_batch.py "novels/051_作品名" --p
 uv run python tools/image_provider_generate.py --params params.json --measure-anlas --approve-sha256 "<単発のplan_sha256>"
 ```
 
-人物タグ用コマンドでも同様に、承認したコマンドの `--dry-run` を `--approve-sha256 "<そのplan_sha256>"` に置き換えます。挿絵と漫画では `--min-page` と `--max-page` などで1件に絞ります。画像・プロンプト・保存先などの変更時は再確認が必要です。出力先にPNGと設定JSONが保存されます。
+人物タグ用コマンドでも同様に、承認したコマンドの `--dry-run` を `--approve-sha256 "<そのplan_sha256>"` に置き換えます。挿絵と漫画で複数ページを選ぶときは `--min-page` と `--max-page` で範囲を指定します。画像・プロンプト・保存先などの変更時は再確認が必要です。出力先にPNGと設定JSONが保存されます。
+
+#### 複数の画像を計画する
+
+1回の生成計画は合計10枚までとし、全ページの一括生成は対象外です。
+
+人物は `--only-char hero friend`、衣装は `--variant-id 001_normal 002_garden` のように複数選べます。同じプロンプトから候補を増やすには、単発の JSON で `count`、人物タグ・挿絵・漫画では `--count` を指定します。候補ごとに seed が1ずつ増えます。
+
+```powershell
+# 2人の紹介立ち絵を各2枚、合計4枚で参照加算は20 Anlasです
+uv run python tools/image_provider_novel_tag_batch.py "novels/051_作品名" --provider novelai --only-char hero friend --variant-id 100_intro --count 2 --novelai-precise-reference-id standard_style --dry-run
+```
+
+承認には一覧の先頭にある計画全体の `plan_sha256` を使います。[NovelAI の生成ガイドライン](https://image.novelai.net/docs/doc.json) に沿い、対話端末ではコマンド実行で1枚目を開始し、次の画像は Enter で開始、q で中断します。非対話実行や中断後は、同じ承認済みコマンドに `--item 2` のように未試行の番号を付け、その1枚だけを生成します。条件や順序を変えた場合は計画を再確認します。
 
 - 絵柄参照の追加分は1枚5 Anlasです。832×1216、24ステップでの実測例は合計5 Anlasでした。基本料は利用条件で変わります。`--measure-anlas` は任意です。生成前の照会に失敗すると送信を止め、生成後の照会に失敗すると差額を未確認として扱います。同時に別の生成を行うと残高差に含まれます。
 - 寸法とステップを省略した場合は832×1216、24ステップです。各入口の縦横比指定は優先されます。seed を省略すると同じ条件から同じ値を決めます。別の1枚を作るときは単発の `seed` または一括の `--seed` を変えてプレビューし直します。

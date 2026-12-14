@@ -1,4 +1,4 @@
-"""NovelAI V5 reference validation, offline previews and one-image approvals."""
+"""NovelAI V5 reference validation, offline previews and ordered generation plans."""
 
 from __future__ import annotations
 
@@ -7,13 +7,15 @@ import hashlib
 import io
 import json
 import math
+import sys
 from pathlib import Path
 
 from PIL import Image, ImageOps
 
+MAX_IMAGES = 10
 SIZES = ((1024, 1536), (1536, 1024), (1472, 1472))
 OUTFIT_DEFAULTS = {"character": False, "character_style": True}
-BLOCKED = "送信は V5 Full・絵柄1参照・強度1.0・出力1枚のみ。--dry-run 後に --approve-sha256 が必要です。"
+BLOCKED = "送信は V5 Full・絵柄1参照・強度1.0のみ。--dry-run 後に --approve-sha256 が必要です。"
 IMAGE_URL = "https://image.novelai.net/ai/generate-image"
 BALANCE_URL = "https://image.novelai.net/user/subscription"
 
@@ -165,6 +167,9 @@ def preview(records: list[dict], model: str, count: int) -> dict:
 
 def add_approval_options(parser):
     parser.add_argument(
+        "--item", type=int, help="承認済みの計画から1枚だけ生成する番号（1始まり）"
+    )
+    parser.add_argument(
         "--approve-sha256", help="承認済みの精密参照 dry-run の plan_sha256"
     )
     parser.add_argument(
@@ -180,6 +185,9 @@ def approval_args(approval, measure):
 
 def parse_batch_args(parser, argv, *, has_seed=False):
     add_approval_options(parser)
+    parser.add_argument(
+        "--count", type=int, help="精密参照で各プロンプトから生成する枚数"
+    )
     if not has_seed:
         parser.add_argument("--seed", type=int, help="精密参照用の生成 seed")
     parser.add_argument(
@@ -189,9 +197,13 @@ def parse_batch_args(parser, argv, *, has_seed=False):
     args = parser.parse_args(argv)
     if args.novelai_precise_reference_id is not None:
         args.provider = args.provider or "novelai"
+        if args.count is None:
+            args.count = 1
     elif (
         args.approve_sha256 is not None
         or args.measure_anlas
+        or args.count is not None
+        or args.item is not None
         or (not has_seed and args.seed is not None)
     ):
         parser.error("精密参照セットを指定してください")
@@ -225,11 +237,87 @@ def batch_fields(args, novel: Path, provider: str) -> dict:
     }
 
 
-def check_batch(root: Path, fields: dict, count: int, args) -> None:
-    if count == 1:
-        return  # The final job preview includes the reference details.
-    if not args.dry_run:
-        raise ValueError(BLOCKED)
+def validate_scope(jobs, args):
+    if args.novelai_precise_reference_id is None:
+        return
+    if args.count < 1 or not 1 <= len(jobs) * args.count <= MAX_IMAGES:
+        raise ValueError(f"合計枚数は1～{MAX_IMAGES}枚に分けてください")
+    if hasattr(args, "min_page") and (args.min_page is None or args.max_page is None):
+        if len({job["page"] for job in jobs}) > 1:
+            raise ValueError(
+                "複数ページは --min-page と --max-page で範囲を指定してください"
+            )
+
+
+def plan_images(root, inputs, copies, args):
+    """Validate every final request before dispatch. Keep image bytes out of the plan."""
+    from image_provider_generate import precise_plan
+
+    if copies < 1 or not 1 <= len(inputs) * copies <= MAX_IMAGES:
+        raise ValueError(f"合計枚数は1～{MAX_IMAGES}枚に分けてください")
+    entries = []
+    reports = []
+    for index, merged in enumerate(inputs):
+        single = dict(merged, count=1)
+        for offset in range(copies):
+            if offset:
+                single = dict(single, seed=(reports[-1]["seed"] + 1) % 2**32)
+            report, _ = precise_plan(single, root, args.measure_anlas)
+            reports.append(report)
+            entries.append((index, single, report["plan_sha256"]))
+    hashes = [r["plan_sha256"] for r in reports]
+    if len(set(hashes)) != len(hashes):
+        raise ValueError(
+            "同一の出力条件が重複しています。候補枚数は count で指定してください"
+        )
+    summary = reports[0]
+    if len(reports) > 1:
+        for number, report in enumerate(reports, 1):
+            report["item"] = number
+        summary = {
+            "model": reports[0]["model"],
+            "count": len(reports),
+            "additional_anlas": sum(r["additional_anlas"] for r in reports),
+            "sendable": all(r["sendable"] for r in reports),
+            "plan_sha256": hashlib.sha256(json.dumps(hashes).encode()).hexdigest(),
+            "items": reports,
+        }
+    if args.item is not None:
+        if args.dry_run or not 1 <= args.item <= len(entries):
+            raise ValueError("--item は承認済みの計画内の番号を指定してください")
+        entries = [entries[args.item - 1]]
+        sendable = reports[args.item - 1]["sendable"]
+    else:
+        sendable = summary["sendable"]
+    if args.dry_run:
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+    elif not sendable or args.approve_sha256 != summary["plan_sha256"]:
+        raise ValueError(
+            "承認条件の不一致、未対応または試行済みです。再度 --dry-run を行ってください。"
+        )
+    return entries
+
+
+def confirm_next(index, total, prefix):
+    """The approved command starts image one. Subsequent sends require a human action."""
+    if total > 1 and index == 0 and not sys.stdin.isatty():
+        print("非対話実行では --item で生成する1枚を選んでください", file=sys.stderr)
+        return False
+    if index == 0:
+        return True
+    print(
+        f"{index + 1}/{total} {prefix} を生成するには Enter、終了は q", file=sys.stderr
+    )
+    try:
+        return input().strip() == ""
+    except (EOFError, OSError):
+        return False
+
+
+def batch_plan(root, prepared, args):
+    """Rows are (payload, job context). Only precise jobs need a per-image approval."""
+    if args.novelai_precise_reference_id is None:
+        return [(payload, context, None) for payload, context in prepared]
     from image_provider_generate import (
         get_provider_cfg,
         load_root_config,
@@ -239,33 +327,12 @@ def check_batch(root: Path, fields: dict, count: int, args) -> None:
     cfg = get_provider_cfg(
         load_root_config(root / "config/image_generation.json"), "novelai"
     )
-    merged = merge_provider_defaults("novelai", cfg, fields, root=root)
-    summary = preview(merged["precise_references"], merged["model"], count)
-    print(json.dumps(summary, ensure_ascii=False))
-
-
-def check_job(root, payload, args, count, *, merged=None):
-    """Bind the final job, including prompt, layout and output path, before any writes."""
-    from image_provider_generate import (
-        get_provider_cfg,
-        load_root_config,
-        merge_provider_defaults,
-        precise_plan,
-    )
-
-    if count != 1:
-        if not args.dry_run:
-            raise ValueError(BLOCKED)
-        return
-    if merged is None:
-        cfg = get_provider_cfg(
-            load_root_config(root / "config/image_generation.json"), "novelai"
-        )
-        merged = merge_provider_defaults("novelai", cfg, payload, root=root)
-    report, _ = precise_plan(merged, root, args.measure_anlas)
-    if args.dry_run:
-        print(json.dumps(report, ensure_ascii=False, indent=2))
-    elif not report["sendable"] or args.approve_sha256 != report["plan_sha256"]:
-        raise ValueError(
-            "精密参照の承認条件が一致しません。再度 --dry-run を行ってください。"
-        )
+    inputs = [
+        merge_provider_defaults("novelai", cfg, payload, root=root)
+        for payload, _ in prepared
+    ]
+    entries = plan_images(root, inputs, args.count, args)
+    return [
+        (dict(prepared[i][0], seed=single["seed"]), prepared[i][1], approval)
+        for i, single, approval in entries
+    ]
