@@ -217,6 +217,16 @@ def _adopted_item(category: str, where: str, rest: str, chapter: int | None, sou
                 f"{category} {where}。済んだ段: {done}")
 
 
+# 表でなく番号ごとの節で書かれた記録（`- **行の状態**: 案・未返答`）も数える（正本は表。古い・崩れた書き方でも件数を落とさない）。
+_STATE_ITEM_RE = re.compile(r"^\s*[-*]\s*\**行の状態\**\s*[:：]\s*\**案・未返答")
+
+
+def _is_unanswered(line: str) -> bool:
+    if "案・未返答" not in line:
+        return False
+    return _cells(line) is not None or bool(_STATE_ITEM_RE.match(line))
+
+
 def collect_findings(path: Path, work: Path, result: Result) -> None:
     text = _read(path, work, result)
     if text is None:
@@ -225,7 +235,7 @@ def collect_findings(path: Path, work: Path, result: Result) -> None:
     state = values.get("状態", "")
     if state not in ("未完了", "案待ち"):
         return
-    unanswered = sum(1 for line in text.splitlines() if "案・未返答" in line and _cells(line))
+    unanswered = sum(1 for line in text.splitlines() if _is_unanswered(line))
     result.work_items.append(
         Item("dialogue_flow", None, path.relative_to(work).as_posix(), values.get("次の段", ""),
              f"状態: {state}。範囲: {values.get('範囲', '')}。未返答の案: {unanswered}件")

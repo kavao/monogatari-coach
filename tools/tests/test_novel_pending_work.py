@@ -312,3 +312,19 @@ def test_sync_op_with_no_diff_note_is_done(tmp_path: Path) -> None:
     memo = "[段] 保存: novel_text05_v001.md [段] 検証: OK [段] 同期: sr-20261214-0150（差分なし） [反映済み]"
     result = _one(tmp_path, f"| 反映（お任せ採用） | 第5章 | 本数を言わない | {memo} |")
     assert kinds(result) == []
+
+
+# --- Grok 受け入れ（2026-12-15）の回帰: 番号ごとの節で書かれた findings.md でも未返答を数える ---
+
+
+def test_section_form_findings_count_unanswered(tmp_path: Path) -> None:
+    body = (
+        "対象章: 1, 2\n範囲: 全章\n状態: 案待ち\n次の段: 案への返答\n\n"
+        "## 1\n- **章**: 1\n- **直し方**: 反映\n- **行の状態**: 反映済み\n\n"
+        "## 2\n- **章**: 2\n- **直し方**: 案\n- **行の状態**: 案・未返答\n\n"
+        "## 3\n- **章**: 2\n- **理由**: 案・未返答の言い換え\n- 行の状態: 案・未返答\n"
+    )
+    touch(tmp_path / "_work/reader/20261215/dialogue_flow_0509/findings.md", body)
+    result = pending.collect(tmp_path)
+    assert "状態: 案待ち" in result.work_items[0].detail
+    assert "未返答の案: 2件" in result.work_items[0].detail
