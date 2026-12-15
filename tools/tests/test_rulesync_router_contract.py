@@ -400,14 +400,23 @@ def test_placement_checks_showing_axes_before_save_and_lets_author_choose() -> N
     placement = _section(writing, f"## {PLACEMENT}（初稿・再起草）")
     step3 = placement.split("\n3. ", 1)[1].split("\n4. ", 1)[0]
     assert "外の動作・物・相手の反応" in step3 and "山の下限だけを積み増さない" in step3
+    # 書き足しは場面の意味に触れるものだけ。足せなければ清書待ちに任せ、言い換えで埋めない。
+    for phrase in ("答えること・伏せることに触れる", "意味に触れない物の並び", "言い換えで埋めない", "分量は清書待ち"):
+        assert phrase in step3, phrase
     step4 = placement.split("\n4. ", 1)[1]
     assert "**見せ方軸との照合**" in step4
     for phrase in ("自動で戻さない", "引用", "見せ方軸の限定更新", "Gate B は再実施しない", "次回のタスク", "節がある作品だけ"):
         assert phrase in step4, phrase
+    # 照合の対象は推測・評価・理由の内心。視点人物が知っている事実（前振り）は対象外。
+    for phrase in ("推測・評価・理由の内心", "前から知っている事実", "照合の対象にしない", "削らずに残す"):
+        assert phrase in step4, phrase
     planning = (skills / "novel-planning/SKILL.md").read_text(encoding="utf-8")
     assert "### 見せ方軸の限定更新" in planning
     core = (ROOT / "_how_to.example/novelcore.md").read_text(encoding="utf-8")
-    assert "外の動作・物・相手の反応で書く" in _section(core, "### 章項を場面にまとめる")
+    scenes = _section(core, "### 章項を場面にまとめる")
+    assert "外の動作・物・相手の反応で書く" in scenes
+    for phrase in ("推測・評価・理由の内心だけ", "前から知っている事実は残す", "場面の意味に触れない物", "清書の段に任せる"):
+        assert phrase in scenes, phrase
 
 
 def test_generated_skills_and_docs_carry_scene_table_guidance() -> None:
