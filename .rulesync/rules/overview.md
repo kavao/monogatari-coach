@@ -39,6 +39,7 @@ globs: ["**/*"]
 | プロットが平板・先が読めるのでアレンジしたい、展開を変えたい | `novel-plot-arrange`（構造論と流れ破壊の葉を工程正本として読む。黄金律は型を指定されたときだけ。清書では転を足さない） |
 | 原資料を作品形式へ展開する | `source-material-intake`、`novel-code-allocate` |
 | 時期が過ぎた・状況が変わった作品を改訂版として分岐する、比較用に分岐する、元と枝を比べる | `novel-revision-branch`（元は残し `051a_` を兄弟に作る。dry-run で範囲を見せて止まる。Gate B は再実施しない） |
+| 既存の章を「再起草」「出来事を保って演出から書き直す」 | `novel-revision-branch`、`novel-project-readiness`、`novel-text-file-output` の再起草（比較用の枝で旧稿を残す） |
 | 小説本文を書き、追記し、清書する | `novel-project-readiness`、`novel-text-file-output`、必要に応じ `novel-refinement-output` |
 | 本文を「清書して」「冗長を減らして」と頼まれる | 入口で読む。Friendly の「清書して」は `friendly-entry`（評価ループ）。Native と「清書だけ」「冗長を減らして」は `novel-refinement-output`（引き締め清書。会話の自然化が未実施なら先に通す） |
 | 本文の会話を「自然な日本語に」と頼まれる | `novel-refinement-output`（会話の自然化。清書ではない。章項の口語化ではない。全章なら全体の会話の見直し） |

@@ -60,6 +60,10 @@ python tools/novel_project_check.py novels/NNN_作品タイトル --no-character
 
 創作技法契約の実在確認は Gate A に含めません。任意で `python tools/novel_howto_contract_check.py novels/<作品>` を使います。`_meta.md` は書き換えません。`--strict` は selected 欠落（パック展開後を含む）または新形式 `errors` を終了コード 1 にします。
 
+## 比較枝で再起草する前に
+
+元と枝、対象章、旧稿の版を確かめ、枝で基本チェックと `--check-inspection-layers` を行う。分岐は `novel-revision-branch` に従う。元の機械記録は写らない。CHRONOS ON なら分岐前に `--include chronos` の要否を確認し、必要な範囲を dry-run に含める。既存の時系列が必要な枝を空の初期化で済ませない。写した本文が未計測なら先に後追い計測する。元と枝の同じ章番号を取り違えず、比較のために Gate B をやり直さない。
+
 ## 不足時の典型対処
 
 - **`_novel_text/` または `_reader/` が無い**: ディレクトリを作成（空でよい。Git 用に `.gitkeep` を置いてもよい）。

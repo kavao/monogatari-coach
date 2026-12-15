@@ -8,6 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import yaml
+
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG_PATH = ROOT / "config" / "rulesync_toolchain.json"
@@ -33,6 +35,48 @@ def is_expected_agentsmd_notice(line: str) -> bool:
     return stripped in AGENTSMD_COMPATIBILITY_NOTICES or CODEXCLI_FOLDED_SIZE_NOTICE.match(stripped) is not None
 
 
+def skill_name(path: Path) -> str | None:
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeError):
+        print(f"Cannot read skill metadata: {path}", file=sys.stderr)
+        return None
+    parts = re.split(r"^---[ \t]*$", text, maxsplit=2, flags=re.MULTILINE)
+    if len(parts) != 3 or parts[0].strip():
+        return None
+    try:
+        metadata = yaml.safe_load(parts[1])
+    except yaml.YAMLError:
+        return None
+    name = metadata.get("name") if isinstance(metadata, dict) else None
+    return name.strip() if isinstance(name, str) and name.strip() else None
+
+
+def check_codex_skills(root: Path) -> bool:
+    """Report competing skill names without changing local skills."""
+    local = sorted((root / ".codex/skills").rglob("SKILL.md"))
+    if not local:
+        return True
+    current: dict[str, Path] = {}
+    for path in sorted((root / ".agents/skills").rglob("SKILL.md")):
+        name = skill_name(path)
+        if name:
+            current[name] = path
+    ok = True
+    for path in local:
+        name = skill_name(path)
+        if name and name in current:
+            ok = False
+            print(
+                f"Duplicate Codex skill {name}: {path.relative_to(root)} / "
+                f"{current[name].relative_to(root)}",
+                file=sys.stderr,
+            )
+    if not ok:
+        print("Review local copies before moving them. See docs/rulesync.md.", file=sys.stderr)
+    return ok
+
+
 def main() -> int:
     config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
     binary = ROOT / config["cache_path"]
@@ -51,7 +95,11 @@ def main() -> int:
         if not is_expected_agentsmd_notice(decoded_line):
             sys.stdout.buffer.write(line)
             sys.stdout.buffer.flush()
-    return process.wait()
+    status = process.wait()
+    if status == 0 and sys.argv[1:2] == ["generate"]:
+        if not check_codex_skills(ROOT) and "--check" in sys.argv:
+            return 1
+    return status
 
 
 if __name__ == "__main__":

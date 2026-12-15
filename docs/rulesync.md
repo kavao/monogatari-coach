@@ -29,6 +29,14 @@ uv run python tools/rulesync.py generate --check
 
 生成物の `AGENTS.md`、`CLAUDE.md`、各ツール設定は直接編集しません。内容を変えるときは `.rulesync/rules/` または `.rulesync/skills/` を編集してから再生成します。通常の generate は削除を実行しません。不要な生成物を消す作業は、対象を確認した別作業として扱います。
 
+### Codex で同じスキルが二つ表示される場合
+
+現行の生成先は `.agents/skills/` です。以前の `.codex/skills/` に同じ名前のスキルが残っていると、Codex が両方を読み込むことがあります。
+
+`tools/rulesync.py generate` は両方の `SKILL.md` の `name` を比較し、重複した場合は `Duplicate Codex skill` と両方のパスを表示します。`generate --check` は生成物が最新でも重複があれば失敗します。検査はローカルのスキルを削除しません。
+
+表示されたファイルを比較し、独自の変更を保護したうえで、旧版と確認できたフォルダだけをスキルの探索対象外へ退避してください。上の確認コマンドを再実行し、新しい Codex セッションで同名のスキルが一つだけ表示されることを確認します。
+
 ### `agentsmd` の既知通知
 
 Monocri は `agentsmd` を `AGENTS.md` の所有 target として使います。この target は skills・subagents・MCP を直接出力できませんが、他の target にはそれらが必要です。また、`codexcli` も `AGENTS.md` を書きますが、設定で最後に並ぶ `agentsmd` が上書きするため、`AGENTS.md` にはルートのルール（軽量ルーター）と参照リストだけが残ります。これは Codex の 32 KiB の上限に収めるための意図した動きです。`codexcli` が畳み込んだ版（書き出されない版）について Rulesync が出す 32 KiB 超えの警告は、`tools/rulesync.py` が表示しません。実際に書き出された `AGENTS.md` の大きさは下のテストが確かめます。ルーターの冒頭には、概念正本（`concepts.md`）が会話に載っていなければ作業の前に読む、という1行があります。参照リストのファイルは自動では読み込まれないためです。

@@ -153,6 +153,32 @@ def test_legacy_floating_rulesync_command_is_not_used() -> None:
         assert "pnpm dlx rulesync" not in path.read_text(encoding="utf-8")
 
 
+def test_codex_check_detects_same_name_in_different_folders(tmp_path, capsys) -> None:
+    runner = load_rulesync_runner()
+    current = tmp_path / ".agents/skills/forge-txt2img/SKILL.md"
+    legacy = tmp_path / ".codex/skills/other/SKILL.md"
+    current.parent.mkdir(parents=True)
+    current.write_text("---\nname: image-provider\n---\ncurrent", encoding="utf-8")
+    assert runner.check_codex_skills(tmp_path)
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text("---\nname: 'image-provider'\n---\nlegacy", encoding="utf-8-sig")
+    before = legacy.read_bytes()
+    assert not runner.check_codex_skills(tmp_path)
+    message = capsys.readouterr().err
+    assert "Duplicate Codex skill image-provider" in message
+    assert all(str(path.relative_to(tmp_path)) in message for path in (current, legacy))
+    assert legacy.read_bytes() == before
+
+
+def test_codex_check_allows_distinct_local_skill(tmp_path) -> None:
+    runner = load_rulesync_runner()
+    for folder, name in [(".agents", "current"), (".codex", "custom")]:
+        path = tmp_path / folder / "skills/example/SKILL.md"
+        path.parent.mkdir(parents=True)
+        path.write_text(f"---\nname: {name}\n---\n", encoding="utf-8")
+    assert runner.check_codex_skills(tmp_path)
+
+
 def test_runner_suppresses_only_known_agentsmd_compatibility_notices() -> None:
     runner = load_rulesync_runner()
     known = "Target 'agentsmd' does not support the feature 'mcp'. Skipping.\n"
@@ -290,6 +316,119 @@ def test_workflow_specification_does_not_use_concepts_as_a_tag_source() -> None:
     specification = (RULES / "workflow-specification.md").read_text(encoding="utf-8")
     assert "concepts の一覧" not in specification
     assert "concepts にある" not in specification
+
+
+def test_scene_planning_and_explicit_redraft_routes() -> None:
+    skills = ROOT / ".rulesync" / "skills"
+    planning = (skills / "novel-planning/SKILL.md").read_text(encoding="utf-8")
+    writing = (skills / "novel-text-file-output/SKILL.md").read_text(encoding="utf-8")
+    branch = (skills / "novel-revision-branch/SKILL.md").read_text(encoding="utf-8")
+    checklist = writing.split("## 必須（執筆ターンごと）", 1)[1].split("\n## ", 1)[0]
+    standard = "_how_to.example/novelcore.md"
+    section = "章項を場面にまとめる"
+    assert f"### {section}" in (ROOT / standard).read_text(encoding="utf-8")
+    for entry in (planning, checklist):
+        assert standard in entry and section in entry
+    assert checklist.index("契約再読") < checklist.index("場面表") < checklist.index("書き込み")
+    assert "Beat" in checklist and "OFF" in checklist
+    triggers = branch.split("## 起動条件", 1)[1].split("\n## ", 1)[0]
+    assert "再起草" in triggers and "compare" in triggers
+    assert "novel-project-readiness" in triggers and "novel-text-file-output" in triggers
+
+
+def _section(text: str, heading: str) -> str:
+    assert heading in text, heading
+    return text.split(heading, 1)[1].split("\n## ", 1)[0]
+
+
+PLACEMENT = "章項から本文への配置"
+
+
+def test_scene_table_reaches_every_drafting_entry() -> None:
+    skills = ROOT / ".rulesync" / "skills"
+    friendly = (skills / "friendly-entry/SKILL.md").read_text(encoding="utf-8")
+    loop = (skills / "novel-review-loop/SKILL.md").read_text(encoding="utf-8")
+    goal = (skills / "novel-goal-mode/SKILL.md").read_text(encoding="utf-8")
+    writing = (skills / "novel-text-file-output/SKILL.md").read_text(encoding="utf-8")
+
+    write_row = next(line for line in friendly.splitlines() if line.startswith("| 「次を書いて」「第N章を書いて」"))
+    assert PLACEMENT in write_row
+    draft_row = next(line for line in loop.splitlines() if line.startswith("| 1.起草 |"))
+    assert PLACEMENT in draft_row
+    running = _section(goal, "## 実行中")
+    assert PLACEMENT in running and "章ごと" in running
+
+    done = _section(writing, "## 完了の定義（本文出力での適用）")
+    assert done.index("**句読点ゲート**") < done.index("3a. **配置の照合**") < done.index("**ストーリー反映**")
+    assert "開示順" in done and "未完了" in done
+    checklist = _section(writing, "## 必須（執筆ターンごと）")
+    assert checklist.index("1a. **場面表") < checklist.index("1b. **保存前の照合") < checklist.index("2. **書き込み")
+
+    append = _section(writing, "## 追記・挿入・シーン追加")
+    assert PLACEMENT in append and "開示順" in append and "対象外" in append
+    trial = _section(writing, "## 試し書き・書き比べ（正本へ載せない）")
+    assert trial.index(PLACEMENT) < trial.index("`tools/ai_writer_compare_cli.py plan")
+    assert "Beat の割り方が場面表" in trial
+
+
+def test_drafting_routes_reach_placement_with_metron_on_off_and_redraft() -> None:
+    skills = ROOT / ".rulesync" / "skills"
+    writing = (skills / "novel-text-file-output/SKILL.md").read_text(encoding="utf-8")
+    friendly = (skills / "friendly-entry/SKILL.md").read_text(encoding="utf-8")
+    branch = (skills / "novel-revision-branch/SKILL.md").read_text(encoding="utf-8")
+    readiness = (skills / "novel-project-readiness/SKILL.md").read_text(encoding="utf-8")
+
+    off = writing.split("### 従来経路（METRON OFF）", 1)[1].split("\n### ", 1)[0]
+    assert off.index("契約再読") < off.index(PLACEMENT)
+    on = writing.split("### writing_bridge 経路（METRON ON）", 1)[1].split("\n### ", 1)[0]
+    assert on.index("契約再読は `prepare` の前") < on.index(PLACEMENT) < on.index("`beats.yaml` の章項番号のコメント")
+    placement = _section(writing, f"## {PLACEMENT}（初稿・再起草）")
+    assert "METRON ON" in placement and "`beats.yaml` のコメント" in placement and "新しい YAML 欄は作らない" in placement
+
+    redraft_row = next(line for line in friendly.splitlines() if "「第N章を再起草」" in line)
+    assert redraft_row.index("novel-revision-branch") < redraft_row.index("novel-project-readiness") < redraft_row.index("既存作品の再起草")
+    triggers = _section(branch, "## 起動条件")
+    assert triggers.index("novel-project-readiness") < triggers.index("既存作品の再起草")
+    assert "## 比較枝で再起草する前に" in readiness
+    redraft = _section(writing, "## 既存作品の再起草（明示時の書き比べ）")
+    assert "上の場面表" in redraft and "compare" in redraft and "元の本文を保持" in redraft
+
+
+def test_generated_skills_and_docs_carry_scene_table_guidance() -> None:
+    generated = [
+        ROOT / base / "skills/novel-text-file-output/SKILL.md"
+        for base in (".claude", ".agents")
+        if (ROOT / base / "skills/novel-text-file-output/SKILL.md").exists()
+    ]
+    if not generated:
+        pytest.skip("generated skills are not present in this checkout")
+    for path in generated:
+        text = path.read_text(encoding="utf-8")
+        assert "3a. **配置の照合**" in text and "1b. **保存前の照合" in text, path
+    guide = (ROOT / "docs/workflow/novel-revision-branch.md").read_text(encoding="utf-8")
+    redraft = _section(guide, "## 再起草で同じ章の演出を書き比べる")
+    for phrase in ("「清書だけ」", "「深めて」", "再起草してください", "自動で写ることはありません"):
+        assert phrase in redraft, phrase
+
+
+def test_scene_table_rules_do_not_depend_on_workingspace() -> None:
+    sources = [
+        ROOT / ".rulesync/skills/novel-text-file-output/SKILL.md",
+        ROOT / ".rulesync/skills/novel-planning/SKILL.md",
+        ROOT / ".rulesync/skills/novel-revision-branch/SKILL.md",
+        ROOT / ".rulesync/skills/friendly-entry/SKILL.md",
+        ROOT / ".rulesync/skills/novel-goal-mode/SKILL.md",
+        ROOT / ".rulesync/skills/novel-review-loop/SKILL.md",
+        ROOT / "_how_to.example/novelcore.md",
+        ROOT / "tools/tests/test_novel_redraft.py",
+    ]
+    temporary = ("experiments/synopsis-to-prose", "20261215_synopsis-to-prose")
+    leaking = [
+        str(p.relative_to(ROOT))
+        for p in sources
+        if any(mark in p.read_text(encoding="utf-8") for mark in temporary)
+    ]
+    assert not leaking, leaking
 
 
 def test_writing_bridge_routing_is_single_path() -> None:

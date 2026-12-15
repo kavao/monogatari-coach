@@ -328,6 +328,7 @@ B4 の後、B5 の前に、Consistency Audit の `design` を実行する（`起
 4. selected（旧形式では一覧の葉）に無い how_to を創作判断に使う場合は、先に契約を更新するか、使わずに進む。黙ってカタログへ広げない。`rewrite.md` など清書手順ファイルは本スキル群の工程正本であり、selected に無くても読んでよい。
 5. `_meta.md` の「見せ方軸」節が「指定なし」「保留」以外なら、起草・清書の前に読む。この節だけで方針が分かる形なので、執筆・清書の判断はこの節に従う。`showing_axes.md` は selected に入っているときだけ再読し、値が食い違えば節を正とする。節が無い作品・「指定なし」の作品は `writer_profile.md` と設計に従う。
 6. `_meta.md` の「表現ミックス」節の **状態が ON** のときだけ、起草の前に読む。新しい `beats.yaml` を書くときだけ `sensory` / `interiority` / `dialogue_turns` の既定を実効ミックスに合わせる。OFF・節なしは写さない。`expression.md` が selected に残っていても、OFF なら使い方を context / `novel_beat_draft` に載せない。既存の beats は自動で書き換えない。`expression.md` は状態 ON かつ selected のときだけ再読する。完了条件にはしない。
+7. 初稿・再起草では契約再読のあと、`novel-text-file-output` の「章項から本文への配置」へ進む。そこで読む `_how_to.example/novelcore.md` の「章項を場面にまとめる」は、契約なし・旧形式・作業用の指定がある作品でも標準版を読む例外で、契約の実効パスは変えない。
 
 ## Feedback の扱い
 
