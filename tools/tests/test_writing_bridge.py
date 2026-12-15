@@ -1203,6 +1203,38 @@ def test_prepare_context_shows_advisory_targets(tmp_path: Path) -> None:
     assert all("overshoot" not in item.path.lower() for item in context.input_hashes)
 
 
+SHOWING_META = """# meta
+
+## 3.7 見せ方軸
+- **プリセット**: relation_slice_style
+- **実効方針**（口語）:
+  - 情報: 内心の独白は短く、手の動きで見せる（INTERIORITY -）
+  - 距離: 読者は兄の目で駅を見る（POV_DISTANCE -）
+- **執筆方針への訳**: 内心の独白は短く、手の動きで見せる。読者は兄の目で駅を見る
+"""
+
+
+def test_prepare_context_carries_showing_policy_without_axis_ids(tmp_path: Path) -> None:
+    work = _copy_ok(tmp_path)
+    (work / "_meta.md").write_text(SHOWING_META, encoding="utf-8")
+    run = _prepare_ok(work)
+    context = load_json_model(run / "context.json", ContextDocument)
+    md = (run / "context.md").read_text(encoding="utf-8")
+    assert context.showing_policy == ["内心の独白は短く、手の動きで見せる。読者は兄の目で駅を見る"]
+    assert "見せ方（作品の約束" in md and "手の動きで見せる" in md
+    assert "外の動作・物・相手の反応で書く" in md
+    for token in ("INTERIORITY", "POV_DISTANCE", "relation_slice_style", "見せ方軸"):
+        assert token not in md, token
+
+
+def test_prepare_context_without_showing_section_has_no_policy(tmp_path: Path) -> None:
+    work = _copy_ok(tmp_path)
+    run = _prepare_ok(work)
+    context = load_json_model(run / "context.json", ContextDocument)
+    assert context.showing_policy == []
+    assert "見せ方（作品の約束" not in (run / "context.md").read_text(encoding="utf-8")
+
+
 def test_old_context_without_chars_floor_still_loads() -> None:
     context = load_json_model(
         FIXTURE / "ok_ch01_001" / "work" / "_writing" / "ch01-001" / "run-0001" / "context.json",
@@ -1210,6 +1242,7 @@ def test_old_context_without_chars_floor_still_loads() -> None:
     )
     assert context.chars_floor is None
     assert context.instruction_chars == 92
+    assert context.showing_policy == []
 
 
 def test_inspect_floor_met_below_instruction_is_not_tooshort(tmp_path: Path) -> None:

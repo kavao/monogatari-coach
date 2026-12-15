@@ -185,6 +185,31 @@ def test_build_materials_picks_chapter_and_skips_showing_axes(tmp_path: Path) ->
     assert m.names == ["悠希", "ノラ"]
 
 
+def test_build_materials_adds_showing_translation_without_ids(tmp_path: Path) -> None:
+    work = _work(tmp_path)
+    (work / "_meta.md").write_text(
+        "## 3.7 見せ方軸\n- **プリセット**: relation_slice_style\n"
+        "- **実効方針**:\n  - 距離: 外から見る（POV_DISTANCE -）\n"
+        "- **執筆方針への訳**: 相手の変化に気づいた反応までは書く\n",
+        encoding="utf-8",
+    )
+    bg = nbd.build_materials(work, "ch01-001", ["禁止"], []).background(set())
+    assert "相手の変化に気づいた反応までは書く" in bg
+    assert "POV_DISTANCE" not in bg and "relation_slice_style" not in bg
+
+
+def test_build_materials_skips_showing_translation_already_in_policy(tmp_path: Path) -> None:
+    work = _work(tmp_path)
+    config = work / "config.md"
+    config.write_text(config.read_text(encoding="utf-8").replace(
+        "## 執筆方針\n", "## 執筆方針\n- 相手の変化に気づいた反応までは書く\n", 1), encoding="utf-8")
+    (work / "_meta.md").write_text(
+        "## 3.7 見せ方軸\n- **執筆方針への訳**: 相手の変化に気づいた反応までは書く\n", encoding="utf-8")
+    bg = nbd.build_materials(work, "ch01-001", ["禁止"], []).background(set())
+    assert bg.count("相手の変化に気づいた反応までは書く") == 1
+    assert "見せ方（作品の約束）" not in bg
+
+
 def test_leaf_block_is_marked_as_instruction_not_prose(tmp_path: Path) -> None:
     work = _work(tmp_path)
     leaf = tmp_path / "leaf.md"

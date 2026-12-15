@@ -8,7 +8,8 @@
 手順（1つの run の Beat を順に）:
   1. 資料を組む。量は「章に要る部分」にそろえる（禁止事項、執筆方針、設計書のテーマ・コンセプト・主軸と当該章、
      人物資料から身長・ワンポイント特徴・外見の個性・服装を外したもの、当該章までの用語、用語の書き方の規則5・6、
-     --leaf で渡した葉）。見せ方軸は渡さない。人物の外見の行は、その人物が初めて出る Beat にだけ入れる。
+     --leaf で渡した葉）。見せ方軸は、_meta.md の「執筆方針への訳」（無ければ実効方針の口語）だけを、
+     執筆方針に同じ文が無いときに1節として足す（軸の ID・プリセット名は渡さない。計画 synopsis-to-prose 追加 P4）。人物の外見の行は、その人物が初めて出る Beat にだけ入れる。
   2. 「これまでの本文」の全文と、次に書く出来事（Beat の intent）と字数（Beat の指示目標 chars_instruction。
      無ければ床）を添え、候補を --candidates 本書かせる。
   3. これまでの本文と12字以上一致する候補、すでに出た人物の外見と6字以上一致する候補、
@@ -48,6 +49,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import prose_signals as ps  # noqa: E402
 from novel_glossary import first_chapter_in  # noqa: E402
 from novel_punctuation_metrics import measure_text  # noqa: E402
+from showing_policy import writer_policy  # noqa: E402
 from writer_profiles import UNSPECIFIED_IDS, WriterProfile, WriterProfileError, get_profile  # noqa: E402
 from writing_bridge.context_build import (  # noqa: E402
     INSTRUCTION_NOT_PROSE,
@@ -193,7 +195,11 @@ def build_materials(work: Path, scene_id: str, forbidden: list[str], leaves: lis
     design_parts = [s for s in (section(design, re.escape(h), 2) for h in DESIGN_SECTIONS) if s]
     if chapter_section:
         design_parts.append(chapter_section)
-    before = [section(_read(work / "config.md"), "執筆方針", 2)]
+    policy_section = section(_read(work / "config.md"), "執筆方針", 2)
+    before = [policy_section]
+    showing = [line for line in writer_policy(_read(work / "_meta.md")) if line not in policy_section]
+    if showing:
+        before.append("# 見せ方（作品の約束）\n\n" + INSTRUCTION_NOT_PROSE + "\n\n" + "\n".join(f"- {line}" for line in showing))
     if design_parts:
         before.append(f"# 小説設計書（第{chapter}章に要る部分）\n\n" + "\n\n".join(design_parts))
     after = [world_reduced(_read(work / "world.md"), chapter)]

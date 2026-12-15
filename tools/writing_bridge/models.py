@@ -214,6 +214,8 @@ class ContextDocument(StrictModel):
     chars_floor: int | None = None
     craft_notes: list[str] = Field(default_factory=list)
     core_lines: list[dict[str, str]] = Field(default_factory=list)
+    # 見せ方軸の口語の方針（_meta.md の「執筆方針への訳」。軸の ID は載せない。追加 P4）
+    showing_policy: list[str] = Field(default_factory=list)
     states: list[dict[str, Any]] = Field(default_factory=list)
     unresolved: list[dict[str, Any]] = Field(default_factory=list)
     prose_start_end: dict[str, Any] | None = None

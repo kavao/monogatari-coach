@@ -394,6 +394,22 @@ def test_drafting_routes_reach_placement_with_metron_on_off_and_redraft() -> Non
     assert "上の場面表" in redraft and "compare" in redraft and "元の本文を保持" in redraft
 
 
+def test_placement_checks_showing_axes_before_save_and_lets_author_choose() -> None:
+    skills = ROOT / ".rulesync" / "skills"
+    writing = (skills / "novel-text-file-output/SKILL.md").read_text(encoding="utf-8")
+    placement = _section(writing, f"## {PLACEMENT}（初稿・再起草）")
+    step3 = placement.split("\n3. ", 1)[1].split("\n4. ", 1)[0]
+    assert "外の動作・物・相手の反応" in step3 and "山の下限だけを積み増さない" in step3
+    step4 = placement.split("\n4. ", 1)[1]
+    assert "**見せ方軸との照合**" in step4
+    for phrase in ("自動で戻さない", "引用", "見せ方軸の限定更新", "Gate B は再実施しない", "次回のタスク", "節がある作品だけ"):
+        assert phrase in step4, phrase
+    planning = (skills / "novel-planning/SKILL.md").read_text(encoding="utf-8")
+    assert "### 見せ方軸の限定更新" in planning
+    core = (ROOT / "_how_to.example/novelcore.md").read_text(encoding="utf-8")
+    assert "外の動作・物・相手の反応で書く" in _section(core, "### 章項を場面にまとめる")
+
+
 def test_generated_skills_and_docs_carry_scene_table_guidance() -> None:
     generated = [
         ROOT / base / "skills/novel-text-file-output/SKILL.md"

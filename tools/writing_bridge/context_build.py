@@ -10,6 +10,7 @@ from chronos.state import format_state_value, is_unknown, resolve_states
 from chronos.store import ChronosStore
 from metron.contract import load_beat_plan, load_scene_contract
 from metron.models import Beat, instruction_target_chars
+from showing_policy import writer_policy
 
 from .errors import BridgeError
 from .hashes import raw_sha256
@@ -301,6 +302,17 @@ def load_selected_usage(work_root: Path) -> list[str]:
     return notes
 
 
+def load_showing_policy(work_root: Path) -> list[str]:
+    """作品の見せ方軸を書き手向けの口語にしたもの。節が無ければ空（計画 synopsis-to-prose 追加 P4）。"""
+    meta = work_root / "_meta.md"
+    if not meta.is_file():
+        return []
+    try:
+        return writer_policy(meta.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError):
+        return []
+
+
 def load_selected_core(work_root: Path) -> list[dict[str, str]]:
     """契約の selected 葉から、ジャンルの芯の行を集める（葉の relative_id を source に残す）。"""
     lines: list[dict[str, str]] = []
@@ -532,6 +544,7 @@ def build_context(
         chars_floor=chars_floor,
         craft_notes=load_selected_usage(work_root),
         core_lines=load_selected_core(work_root),
+        showing_policy=load_showing_policy(work_root),
         states=states,
         unresolved=unresolved,
         prose_start_end=prose,
@@ -611,11 +624,16 @@ def render_context_md(context: ContextDocument) -> str:
             "",
         ]
     )
-    if context.forbidden or context.craft_notes:
+    if context.forbidden or context.craft_notes or context.showing_policy:
         lines.append(INSTRUCTION_NOT_PROSE)
         lines.append("")
     if context.forbidden:
         lines.append("forbidden: " + ", ".join(context.forbidden))
+        lines.append("")
+    if context.showing_policy:
+        lines.append("見せ方（作品の約束。人物と筋は変えず、内心・推測・評価をどこまで書くかだけを決める）:")
+        lines.extend(f"- {line}" for line in context.showing_policy)
+        lines.append("- 下限に届かない分は、この約束の外の内心・推測で埋めない。外の動作・物・相手の反応で書く。")
         lines.append("")
     if context.craft_notes:
         lines.append("技法の使い方:")
