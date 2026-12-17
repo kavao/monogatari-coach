@@ -328,3 +328,117 @@ def test_section_form_findings_count_unanswered(tmp_path: Path) -> None:
     result = pending.collect(tmp_path)
     assert "状態: 案待ち" in result.work_items[0].detail
     assert "未返答の案: 2件" in result.work_items[0].detail
+
+
+LOOP_TRIAGE_HEAD = "# 採否表（第1回）\n\n| 区分 | どこ | 扱い | メモ |\n|------|------|------|------|\n"
+
+
+def test_unfinished_loop_triage_rows_are_collected(tmp_path: Path) -> None:
+    loop = tmp_path / "_work/reader/20261217/loop_0900"
+    touch(loop / "loop.md", "対象章: 3\n作業種別: 仕上げ\n状態: 未完了\n次の段: 返答待ち\n")
+    touch(loop / "triage_r1.md", LOOP_TRIAGE_HEAD
+          + "| 保留（子エピソード・承認待ち） | 第3章 提案1-1 | 布を渡す | 2026-12-17 |\n"
+          + "| 承認（子エピソード） | 第3章 提案1-2 | 釘を打ち直す | 2026-12-17 [段] 保存: run-0006 |\n"
+          + "| 却下（子エピソード） | 第3章 提案1-3 | 見上げる | 足さない |\n")
+    result = pending.collect(tmp_path)
+    assert kinds(result) == [("loop", 3), ("held", 3), ("adopted_unfinished", 3)]
+    adopted = result.chapter_items[2]
+    assert adopted.next_step == "検証から再開"
+    assert adopted.source.endswith("loop_0900/triage_r1.md")
+
+
+def test_finished_loop_triage_rows_are_not_collected(tmp_path: Path) -> None:
+    loop = tmp_path / "_work/reader/20261217/loop_0900"
+    touch(loop / "loop.md", "対象章: 3\n作業種別: 仕上げ\n状態: 完了\n次の段:\n")
+    touch(loop / "triage_r1.md", LOOP_TRIAGE_HEAD
+          + "| 保留（子エピソード・承認待ち） | 第3章 提案1-1 | 布を渡す | 古い回 |\n")
+    assert kinds(pending.collect(tmp_path)) == []
+
+
+def test_all_rounds_of_an_unfinished_loop_are_read(tmp_path: Path) -> None:
+    loop = tmp_path / "_work/reader/20261217/loop_0900"
+    touch(loop / "loop.md", "対象章: 3\n作業種別: 仕上げ\n状態: 未完了\n次の段: 評価2\n")
+    touch(loop / "triage_r1.md", LOOP_TRIAGE_HEAD
+          + "| 承認（子エピソード） | 第3章 提案1-1 | 布 | [段] 保存: run-0006 [段] 検証: OK [段] 同期: op-1 [反映済み] |\n")
+    touch(loop / "triage_r2.md", LOOP_TRIAGE_HEAD
+          + "| 保留（矛盾修正・承認待ち） | 第3章12行 | 懐へ戻す | 確認待ち |\n")
+    assert kinds(pending.collect(tmp_path)) == [("loop", 3), ("held", 3)]
+
+
+def test_reproposal_and_declined_sub_episode_rows_are_not_pending(tmp_path: Path) -> None:
+    loop = tmp_path / "_work/reader/20261217/loop_0900"
+    touch(loop / "loop.md", "対象章: 3\n作業種別: 書いて\n状態: 未完了\n次の段: 追加後の再判定\n")
+    touch(loop / "triage_r1.md", LOOP_TRIAGE_HEAD
+          + "| 却下（子エピソード） | 第3章 提案1-1 | 布 | 2026-12-17 足さない |\n"
+          + "| 再提案（子エピソード） | 第3章 | 出し直し | 2026-12-18 |\n")
+    result = pending.collect(tmp_path)
+    assert kinds(result) == [("loop", 3)]
+    assert result.chapter_items[0].next_step == "追加後の再判定"
+
+
+def test_loop_waiting_for_rejudge_is_shown(tmp_path: Path) -> None:
+    loop = tmp_path / "_work/reader/20261217/loop_0900"
+    touch(loop / "loop.md", "対象章: 3\n作業種別: 書いて\n状態: 未完了\n次の段: 確認待ちの解消\n再判定待ち: あり\n")
+    touch(loop / "triage_r1.md", LOOP_TRIAGE_HEAD
+          + "| 承認（子エピソード） | 第3章 提案1-1 | 布 | [段] 保存: ch03-001/run-0006 [段] 検証: OK [段] 同期: op-1 [反映済み] |\n"
+          + "| 保留（子エピソード・承認待ち） | 第3章 提案1-2 | 釘 | ほかは保留 |\n")
+    result = pending.collect(tmp_path)
+    assert kinds(result) == [("loop", 3), ("held", 3)]
+    assert "再判定待ち" in result.chapter_items[0].detail
+    assert result.chapter_items[0].next_step == "確認待ちの解消"  # 未返答が残るあいだは返答が先
+
+
+@pytest.mark.parametrize("next_step", ["確認待ちの解消", "仕上げ3小段", "評価2"])
+def test_rejudge_comes_before_the_loop_next_step_once_nothing_is_unanswered(tmp_path: Path, next_step: str) -> None:
+    loop = tmp_path / "_work/reader/20261217/loop_0900"
+    touch(loop / "loop.md", f"対象章: 3\n作業種別: 書いて\n状態: 未完了\n次の段: {next_step}\n再判定待ち: あり\n")
+    touch(loop / "triage_r1.md", LOOP_TRIAGE_HEAD
+          + "| 承認（子エピソード） | 第3章 提案1-1 | 布 | [段] 保存: ch03-001/run-0006 [段] 検証: OK [段] 同期: op-1 [反映済み] |\n"
+          + "| 却下（子エピソード） | 第3章 提案1-2 | 釘 | 2026-12-18 |\n")
+    item = pending.collect(tmp_path).chapter_items[0]
+    assert item.next_step == "追加後の再判定"
+    assert f"loop.md の次の段は「{next_step}」" in item.detail
+
+
+@pytest.mark.parametrize("row", [
+    "| 承認（加筆案） | 第3章 9 | 一文 | [段] 保存: v002 |\n",           # 反映の途中
+    "| 承認（子エピソード） | 第3章 提案2-1 | 布 | |\n",                 # 印が無い（確かめる）
+    "| 保留（矛盾修正・承認待ち） | 第3章 4 | 戻す | 承認 |\n",            # 返答を確かめる
+])
+def test_rejudge_waits_for_unfinished_or_unclear_rows(tmp_path: Path, row: str) -> None:
+    loop = tmp_path / "_work/reader/20261217/loop_0900"
+    touch(loop / "loop.md", "対象章: 3\n作業種別: 書いて\n状態: 未完了\n次の段: 仕上げ3小段\n再判定待ち: あり\n")
+    touch(loop / "triage_r1.md", LOOP_TRIAGE_HEAD + row)
+    assert pending.collect(tmp_path).chapter_items[0].next_step == "仕上げ3小段"
+
+
+def test_rejudge_is_not_assumed_when_a_triage_file_cannot_be_read(tmp_path: Path) -> None:
+    loop = tmp_path / "_work/reader/20261217/loop_0900"
+    touch(loop / "loop.md", "対象章: 3\n作業種別: 書いて\n状態: 未完了\n次の段: 確認待ちの解消\n再判定待ち: あり\n")
+    (loop / "triage_r1.md").write_bytes(LOOP_TRIAGE_HEAD.encode() + "| 保留（子エピソード・承認待ち） | 第3章 提案1-2 | 釘 | |\n".encode("cp932"))
+    result = pending.collect(tmp_path)
+    assert result.errors and result.chapter_items[0].next_step == "確認待ちの解消"
+
+
+@pytest.mark.parametrize(("memo", "kind", "step"), [
+    ("[段] 着手: ch03-001/run-0003", "adopted_unfinished", "設計から再開"),
+    ("[段] 着手: ch03-001/run-0003 [段] 設計: OK", "adopted_unfinished", "保存から再開"),
+    ("[段] 設計: OK", "adopted_unfinished", "保存から再開"),
+    ("[段] 着手: ch03-001/run-0003 [段] 設計: OK [段] 保存: ch03-001/run-0004", "adopted_unfinished", "検証から再開"),
+    ("[段] 着手: v001 [段] 設計: OK [段] 保存: v002 [段] 検証: OK [段] 同期: op-1 [反映済み]", None, None),
+    ("[段] 設計: NG", "adopted_check", "成功を示していない"),
+    ("[段] 着手: なし", "adopted_check", "成功を示していない"),
+    ("[段] 保存: ch03-001/run-0004 [段] 設計: OK", "adopted_check", "順に一度ずつ"),
+    ("[段] 設計: OK [段] 着手: v001", "adopted_check", "順に一度ずつ"),
+    ("[段] 着手: v001 [段] 設計: OK [反映済み]", "adopted_check", "[反映済み] だが"),
+])
+def test_steps_before_saving_give_the_resume_point(tmp_path: Path, memo: str, kind: str | None, step: str | None) -> None:
+    loop = tmp_path / "_work/reader/20261217/loop_0900"
+    touch(loop / "loop.md", "対象章: 3\n作業種別: 書いて\n状態: 未完了\n次の段: 確認待ちの解消\n")
+    touch(loop / "triage_r1.md", LOOP_TRIAGE_HEAD + f"| 承認（子エピソード） | 第3章 提案1-1 | 布 | 2026-12-17 {memo} |\n")
+    items = [item for item in pending.collect(tmp_path).chapter_items if item.kind != "loop"]
+    if kind is None:
+        assert items == []
+        return
+    assert [item.kind for item in items] == [kind]
+    assert step in items[0].next_step

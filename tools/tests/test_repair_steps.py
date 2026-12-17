@@ -136,6 +136,83 @@ def _submit(work, repo, job, candidate=None, error=None, model="fixture-writer",
                          model=model, candidate=candidate, error=error, review=review, repo_root=repo)
 
 
+def test_terminal_ending_repair_carries_to_immediate_publish_run(tmp_path):
+    work, repo, run = _bridge(tmp_path)
+    config = work / "config.md"
+    config.write_text(config.read_text(encoding="utf-8").replace("CHRONOS | ON", "CHRONOS | OFF"), encoding="utf-8")
+    calibration_file = repo / "config/metron_models.yaml"
+    calibration = yaml.safe_load(calibration_file.read_text(encoding="utf-8"))
+    calibration["models"]["fixture-writer"]["ending_rush_threshold"] = 10.0
+    calibration_file.write_text(yaml.safe_dump(calibration), encoding="utf-8")
+    beats = work / "_metron/ch01-001/beats.yaml"
+    beat_data = yaml.safe_load(beats.read_text(encoding="utf-8"))
+    import copy
+    extra = copy.deepcopy(beat_data["beats"][-1])
+    extra["id"] = "closing"
+    beat_data["beats"].append(extra)
+    marked = work / "_metron/ch01-001/marked.md"
+    with marked.open("a", encoding="utf-8") as stream:
+        stream.write("\n<!--beat:closing-->\n駅の灯りが見えた。\n<!--/beat:closing-->\n")
+    beat_data["generation"]["chars_floor"] = 5000
+    for beat in beat_data["beats"]:
+        beat["budget"]["chars_hint"] = 1
+    beats.write_text(yaml.safe_dump(beat_data, allow_unicode=True), encoding="utf-8")
+    # Rebuild the run after changing flags; the recorded request must reflect them.
+    from writing_bridge.models import Selector, SelectorKind
+    selector = Selector(kind=SelectorKind.HEADING, value="第一章　駅までの道")
+    import shutil
+    shutil.rmtree(run)
+    prepare(work, scene_id="ch01-001", text_path="_novel_text/novel_text01.md",
+            request_kind=RequestKind.NEW, model_id="fixture-writer", selector=selector,
+            links_path=None, repo_root=repo)
+    receive(work, scene_id="ch01-001", run_id="run-0001",
+            candidate=work / "_metron/ch01-001/marked.md", request_id=None)
+    _begin(work, repo)
+    _next(work, repo)
+    response = tmp_path / "response.md"
+    for _ in range(12):
+        state = read_state(run / "repair_state.json")
+        if state.status in {"completed", "escalated"}:
+            break
+        job = state.session.pending
+        assert job is not None
+        body = state.session.working_texts[job.beat_id]
+        if job.operation == "deepen":
+            body += "風を感じた。" * 40
+        response.write_text(body, encoding="utf-8")
+        _submit(work, repo, job, candidate=response)
+    state = read_state(run / "repair_state.json")
+    assert state.status in {"completed", "escalated"}
+    assert any(item.job.operation == "regenerate" for item in state.session.history)
+    assert state.terminal_export
+    prepare(work, scene_id="ch01-001", text_path="_novel_text/novel_text01.md",
+            request_kind=RequestKind.NEW, model_id="fixture-writer", selector=selector,
+            links_path=None, repo_root=repo, allow_publish=True)
+    receive(work, scene_id="ch01-001", run_id="run-0002",
+            candidate=work / state.output_path, request_id=None)
+    inspect(work, scene_id="ch01-001", run_id="run-0002", observations_path=None,
+            marked_path=None, repo_root=repo)
+    report = json.loads((run.parent / "run-0002/report.json").read_text(encoding="utf-8"))
+    ending = next(item for item in report["findings"] if item["code"] == "EndingRush")
+    assert ending["auto_repair"] is False
+    from writing_bridge.findings import SAVE_NEXT_ACTION
+    assert report["next_action"] == SAVE_NEXT_ACTION
+
+    from writing_bridge import commands
+    from writing_bridge.models import RequestDocument
+    request = commands.load_model(run.parent / "run-0002/request.yaml", RequestDocument)
+    output = work / state.output_path
+    assert commands._prior_terminal_repair(work, run.parent / "run-0002", request, output, repo)
+    altered = tmp_path / "different.md"
+    altered.write_text(output.read_text(encoding="utf-8") + "変更", encoding="utf-8")
+    assert not commands._prior_terminal_repair(work, run.parent / "run-0002", request, altered, repo)
+    later = request.model_copy(update={"run_id": "run-0003"})
+    assert not commands._prior_terminal_repair(work, run.parent / "run-0003", later, output, repo)
+    different_target = request.model_copy(deep=True)
+    different_target.target.selector = None
+    assert not commands._prior_terminal_repair(work, run.parent / "run-0002", different_target, output, repo)
+
+
 def test_bridge_roundtrip_remeasures_and_marks_c1_stale(tmp_path):
     work, repo, run = _bridge(tmp_path)
     original = (work / "_novel_text/novel_text01.md").read_bytes()

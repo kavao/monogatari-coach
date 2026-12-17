@@ -785,3 +785,68 @@ def test_location_moved_after_resolution_is_caught_after_lock(tmp_path: Path, ca
     held = acquire_lock(NovelPaths(novel), "sr-retry")
     assert held.paths.lock == new_dir / "op.lock"
     unlink_owned_lock(held)
+
+
+# ---------------------------------------------------------------------------
+# evidence: begin に渡す材料を今のファイルから作る（計画 20261216_friendly-sub-episode-proposal P2）
+
+
+def _evidence_novel(tmp_path: Path) -> Path:
+    novel = _novel(tmp_path)
+    _write(novel / "_novel_text" / "novel_text18_1.md", "項1\n")
+    _write(novel / "_novel_text" / "novel_text19.md", "次の章\n")
+    _write(tmp_path / "staging" / "intended_design.md", "## 第18章\n\n1. 新確定\n\n## 予定\n\n1. 未執筆\n")
+    _write(tmp_path / "staging" / "intended_meta.md", "# meta\n\n- 進捗: 新\n")
+    return novel
+
+
+def test_evidence_collects_all_files_of_the_chapter_and_begin_accepts_it(tmp_path: Path, capsys) -> None:
+    novel = _evidence_novel(tmp_path)
+    out = tmp_path / "staging" / "evidence.json"
+    code, payload = _run_json(
+        tmp_path, capsys, "evidence", str(novel), "--text", "novel_text18_1.md",
+        "--intended-design", str(tmp_path / "staging" / "intended_design.md"),
+        "--intended-meta", str(tmp_path / "staging" / "intended_meta.md"), "--out", str(out))
+    assert code == EXIT_OK
+    evidence = json.loads(out.read_text(encoding="utf-8"))
+    assert evidence["target"] == "第18章"
+    assert sorted(evidence["input_text_sha256"]) == ["_novel_text/novel_text18.md", "_novel_text/novel_text18_1.md"]
+    assert evidence["intended_chapter_sha256"] == evidence["intended_design_sha256"]
+    assert evidence["input_design_sha256"] == sha256_file(novel / "design_specification.md")
+    assert payload["evidence"] == evidence
+    # 書いたファイルは LF（作品の改行に混ぜない）
+    assert b"\r\n" not in out.read_bytes()
+    code, payload = _run_json(tmp_path, capsys, "begin", str(novel), "--evidence", str(out))
+    assert code == EXIT_OK, payload
+
+
+def test_evidence_refuses_to_overwrite_and_does_not_touch_the_novel(tmp_path: Path, capsys) -> None:
+    novel = _evidence_novel(tmp_path)
+    out = _write(tmp_path / "staging" / "evidence.json", "{}\n")
+    before = {p: p.read_bytes() for p in novel.rglob("*") if p.is_file()}
+    code, payload = _run_json(
+        tmp_path, capsys, "evidence", str(novel), "--text", "novel_text18.md",
+        "--intended-design", str(tmp_path / "staging" / "intended_design.md"),
+        "--intended-meta", str(tmp_path / "staging" / "intended_meta.md"), "--out", str(out))
+    assert code == EXIT_INCOMPLETE and payload["code"] == "EXISTS"
+    assert out.read_text(encoding="utf-8") == "{}\n"
+    assert {p: p.read_bytes() for p in novel.rglob("*") if p.is_file()} == before
+
+
+def test_evidence_stops_when_texts_point_at_different_chapters(tmp_path: Path, capsys) -> None:
+    novel = _evidence_novel(tmp_path)
+    _write(novel / "design_specification.md", "## 第18章\n\n1. 旧\n\n## 第19章\n\n1. 次\n")
+    code, payload = _run_json(
+        tmp_path, capsys, "evidence", str(novel), "--text", "novel_text18.md", "--text", "novel_text19.md",
+        "--intended-design", str(tmp_path / "staging" / "intended_design.md"),
+        "--intended-meta", str(tmp_path / "staging" / "intended_meta.md"))
+    assert code != EXIT_OK and payload["code"] == "USAGE"
+
+
+def test_evidence_stops_when_the_chapter_cannot_be_resolved(tmp_path: Path, capsys) -> None:
+    novel = _evidence_novel(tmp_path)
+    code, payload = _run_json(
+        tmp_path, capsys, "evidence", str(novel), "--text", "novel_text07.md",
+        "--intended-design", str(tmp_path / "staging" / "intended_design.md"),
+        "--intended-meta", str(tmp_path / "staging" / "intended_meta.md"))
+    assert code == EXIT_INCOMPLETE and payload["code"] == "UNRESOLVED"

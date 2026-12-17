@@ -248,6 +248,12 @@ def _prepare_locked(
     rel_text = work_rel_path(text_path, field="target.text_path")
     text_file = resolve_work_path(root, rel_text, field="target.text_path")
     text_exists = text_file.is_file()
+    if Path(rel_text).parts[0].casefold() == "novels":
+        raise BridgeError(
+            "UNKNOWN_REF",
+            "text path must be relative to the work folder, not novels/",
+            refs={"path": rel_text},
+        )
     if request_kind is RequestKind.STATUS_BLOCK:
         return _prepare_status_block(
             root,
@@ -579,6 +585,54 @@ def receive(
     return 0, f"received: {stored}"
 
 
+def _prior_terminal_repair(root, dest, request, inspect_path, repo_root) -> bool:
+    """直前の同一版の末尾修復だけ、次手の案内に引き継ぐ。"""
+    from .repair import (
+        _canonical_hashes, _guard, _hashes, _terminal_export_done, read_state,
+    )
+    from metron.classify import classify_metrics
+    from metron.models import Failure
+
+    try:
+        number = int(request.run_id.removeprefix("run-"))
+    except ValueError:
+        return False
+    if number < 2:
+        return False
+    previous = dest.parent / f"run-{number - 1:04d}"
+    state_path = previous / "repair_state.json"
+    if not state_path.is_file():
+        return False
+    try:
+        state = read_state(state_path)
+        if (state.intent != "auto" or state.status not in {"completed", "escalated"}
+                or not state.export_tracking or state.output_hash != raw_sha256(inspect_path)
+                or not _terminal_export_done(previous, state)):
+            return False
+        old_request = load_model(previous / "request.yaml", RequestDocument)
+        if (old_request.target.text_path != request.target.text_path
+                or old_request.target.base_raw_sha256 != request.target.base_raw_sha256
+                or old_request.target.base_exists != request.target.base_exists
+                or old_request.target.selector != request.target.selector
+                or old_request.model != request.model or old_request.flags != request.flags):
+            return False
+        classified = classify_metrics(
+            state.session.metrics, state.session.beat_plan, state.session.calibration,
+            spans=state.session.spans,
+        )
+        if not any(item.failure == Failure.ENDING_RUSH and item.auto_repair
+                   for item in classified.findings):
+            return False
+        last_beat = state.session.beat_plan.beats[-1].id
+        if not any(item.job.operation == "regenerate" and item.job.beat_id == last_beat
+                   for item in state.session.history):
+            return False
+        _guard(root, previous, old_request, state, repo_root)
+        return _canonical_hashes(_hashes(root, request)) == _canonical_hashes(state.input_hashes)
+    except (BridgeError, OSError, ValueError):
+        return False
+
+
 @locked_scene
 def inspect(
     work_root: Path,
@@ -757,6 +811,18 @@ def inspect(
             report.findings.append(
                 ReportFinding(code=code or "REPAIR_NOTE", note=detail or note)
             )
+    guidance_findings = report.findings
+    if (not repair_active and not repair_tried and floor_met is False
+            and request.permissions.publish
+            and _prior_terminal_repair(root, dest, request, inspect_path, repo_root)):
+        report.findings = [
+            item.model_copy(update={
+                "auto_repair": False,
+                "note": item.note + " (直前の同一版で修復済み)",
+            }) if item.code == "EndingRush" and item.auto_repair else item
+            for item in report.findings
+        ]
+        guidance_findings = report.findings
     blocking = [
         item
         for item in errors
@@ -765,7 +831,7 @@ def inspect(
     ]
     report.next_action = next_action_for(
         floor_met=floor_met,
-        findings=report.findings,
+        findings=guidance_findings,
         text_state=report.text_state,
         blocking=bool(blocking),
         repair_active=repair_active,

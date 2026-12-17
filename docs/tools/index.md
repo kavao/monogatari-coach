@@ -348,6 +348,16 @@ uv run python tools/goal_status.py novels/NNN_作品名 --write-meta
 
 ---
 
+### `novel_finish_next.py` — 章の仕上げの続き
+
+「仕上げて」と頼んだ章で、どの作業から再開するかを確認します。本文や採否表は変更しません。未返答の案や保存途中の作業があるときは、先にその続きが分かります。
+
+```powershell
+uv run python tools/novel_finish_next.py novels/NNN_作品名 --chapter 3 --json
+```
+
+仕上げ済みの版と現在の本文が同じなら、もう一度清書する必要はありません。古い記録で版を確かめられない場合は、前回の記録と本文を照合してください。
+
 ### `novel_pending_work.py` — 途中の作業の一覧
 
 作品に途中で止まっている作業が残っていないかを一覧にします。Monogatari Coach は「続きを」「お任せで最後まで書いて」「小説全体の会話を自然な流れにできますか」などを受けたとき、始める前にこれを実行します。読み取り専用で、ファイルは書き換えません。
@@ -355,8 +365,8 @@ uv run python tools/goal_status.py novels/NNN_作品名 --write-meta
 集めるのは次の4種類です。日付の古い記録や、古い置き場の記録も含めます。
 
 - 未完了の評価ループ（評価2を別の AI に頼んで待っているものを含む）
-- goal の採否表で、まだ答えていない確認待ち
-- お任せで採った直しと、作者が承認した直しのうち、反映の途中で止まったもの
+- goal の採否表と、途中で止まっている評価ループの採否表で、まだ答えていない確認待ち（完了したループの採否表は見ません）
+- お任せで採った直しと、作者が承認した直しのうち、反映の途中で止まったもの（子エピソードは、設計を直す前・保存の前・検証の前・同期の前のどこで止まったかを出します）
 - 全体の会話の見直しで、途中か、案への返答待ちのもの
 
 ```bash
@@ -439,6 +449,38 @@ uv run python tools/novel_length_judge.py novels/NNN_作品名 --chapter 3 --tar
 ```
 
 数値の正は `tools/metron/length.py`、基準は `_how_to.example/length_ops.md` §4.1 です。
+
+---
+
+### `novel_sub_episode_need.py` — 短い章に出す「足せる出来事」の件数と置き場所
+
+書いた章が床（METRON が OFF の作品では章の目標字数）に届かないとき、Monogatari Coach が採否表に子エピソードの案を出すかを決める道具です。保存した記録を読み、場面ごとの不足字数・不足率・必要な案の件数・置く Beat の順を出します。案の中身は作らず、ファイルも書き換えません。
+
+```bash
+# 第3章で案を出すか、何件・どこへかを表示する
+uv run python tools/novel_sub_episode_need.py novels/NNN_作品名 --chapter 3
+
+# 同じ内容を JSON で出す（OFF の作品で目標字数を指定するときは --target）
+uv run python tools/novel_sub_episode_need.py novels/NNN_作品名 --chapter 3 --target 5000 --json
+```
+
+結果は「案を出す」「案なし」「保留」「止める」のどれかです。今の本文と保存の記録の版が合わない、記録が読めないときは「保留」で、案は出しません。採否表で「足さない」と答えた章や、案を2回出した章は「止める」です。
+
+終わりが駆け足のまま残る章では、案を章の山より後に置く順で並べます。山は、Monogatari Coach が書く前に作る場面表で決め、`beats.yaml` の章項の注に `# 章項9（章の山）` のように残します。この印が無い古い記録では、重みが heavy の最後の Beat を山とみなします。その Beat が場面の最後にあるときは「山を確かめる」と注記されます。
+
+### `novel_sub_episode_sync_check.py` — 足した出来事の同期の確認
+
+足せる出来事を承認したあと、設計の章の項・場面の記録（`beats.yaml`・`episodes.yaml`）・保存した本文がそろっているかを確かめます。読み取り専用です。
+
+```bash
+# 第3章の同期を確かめる（途中でも食い違いが無ければ終了コード 0）
+uv run python tools/novel_sub_episode_sync_check.py novels/NNN_作品名 --chapter 3
+
+# 足した子エピソードの同期が終わったかを確かめる（終わっていなければ終了コード 2）
+uv run python tools/novel_sub_episode_sync_check.py novels/NNN_作品名 --chapter 3 --episode ep-eliza-cloth --require-complete --expect-eol design_specification.md=crlf
+```
+
+項の番号の切れ・同じ項の二重の追加、場面の注の章項番号、子エピソードの範囲の引用（保存したときの稿で確かめます）、改行の混ざりを見ます。`--expect-eol` で編集前の改行の種類を渡すと、全行の改行が変わったことも見つけます。
 
 ---
 
@@ -611,6 +653,7 @@ python tools/novel_howto_contract_check.py novels/NNN_作品名 --strict
 python tools/story_reflection_op.py inspect novels/NNN_作品名
 python tools/story_reflection_op.py resolve novels/NNN_作品名 --text novel_text18.md
 python tools/story_reflection_op.py hash novels/NNN_作品名/design_specification.md
+python tools/story_reflection_op.py evidence novels/NNN_作品名 --text novel_text18.md --intended-design intended_design.md --intended-meta intended_meta.md --out evidence.json
 python tools/story_reflection_op.py begin novels/NNN_作品名 --evidence evidence.json
 python tools/story_reflection_op.py apply-design novels/NNN_作品名 --file intended_design.md
 python tools/story_reflection_op.py apply-meta novels/NNN_作品名 --file intended_meta.md
@@ -618,7 +661,7 @@ python tools/story_reflection_op.py lock-inspect novels/NNN_作品名
 python tools/story_reflection_op.py lock-release novels/NNN_作品名
 ```
 
-`lock-inspect` は lock と現行 operation を表示するだけで、ファイルは消しません。`begin` / `apply-design` / `apply-meta` / `fail` / `resume` / `close-orphan` / `lock-release` は、読込から全書込みまで OS 排他を保持します。同じ作品へ同時に走らせると、一方だけが成功し、他方は終了コード 2（`LOCK_HELD`）になります。正式名への公開は既存 lock を上書きしません。解除は正式名が消えるまで排他を保持します。削除に失敗したときは正式名を動かさず、終了コード 2（`LOCK_HELD`）になります。`lock-release` は current と最後の状態遷移が `done` / `failed` で完全一致しているときだけ lock を消します。`lock_released` は削除成功後だけ journal に残します。削除失敗では成功イベントを書きません。進行中や孤児の lock は解除しません。チャットで「ロックを消して」とだけ言われても、Monogatari Coach はこのコマンドの判定を通さずに消しません。`close-orphan` は active の孤児だけを `failed` にできます。`done` / `failed` の terminal は変えません。`resume` も terminal は対象外です。
+`evidence` は `begin` に渡す材料（今の設計書・`_meta.md`・同じ章の本文ファイル全部と、意図した全文の hash）を作ります。作品のファイルは書かず、`--out` に既にファイルがあれば上書きせずに止まります。`lock-inspect` は lock と現行 operation を表示するだけで、ファイルは消しません。`begin` / `apply-design` / `apply-meta` / `fail` / `resume` / `close-orphan` / `lock-release` は、読込から全書込みまで OS 排他を保持します。同じ作品へ同時に走らせると、一方だけが成功し、他方は終了コード 2（`LOCK_HELD`）になります。正式名への公開は既存 lock を上書きしません。解除は正式名が消えるまで排他を保持します。削除に失敗したときは正式名を動かさず、終了コード 2（`LOCK_HELD`）になります。`lock-release` は current と最後の状態遷移が `done` / `failed` で完全一致しているときだけ lock を消します。`lock_released` は削除成功後だけ journal に残します。削除失敗では成功イベントを書きません。進行中や孤児の lock は解除しません。チャットで「ロックを消して」とだけ言われても、Monogatari Coach はこのコマンドの判定を通さずに消しません。`close-orphan` は active の孤児だけを `failed` にできます。`done` / `failed` の terminal は変えません。`resume` も terminal は対象外です。
 
 完了報告の見方は `_meta.md` の `出来事同期` 1行です。`第N章出来事（更新|差分なし|未完了）` が残っているかを後続セッションが参照します。`--check-story-sync` は形式検査だけなので、この1行の代わりにはなりません。
 

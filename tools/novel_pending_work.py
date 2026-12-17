@@ -10,7 +10,7 @@ Usage:
 
 - 章の途中の作業
   - loop: 未完了の `loop.md`（次の段が手渡し待ちなら handoff）
-  - held: goal の `triage.md` に残る未返答の保留（区分が `保留（…）` のままの行）
+  - held: goal の `triage.md` と、未完了の評価ループの `triage_r*.md` に残る未返答の保留（区分が `保留（…）` のままの行）
   - adopted_unfinished: 区分が `反映（お任せ採用）` か `承認（…）` で、`[反映済み]` の印が無い行
     （`[段] 保存/検証/同期` の印から次の段を出す）
   - adopted_check: 採用・承認の行で、段の印が無い・成功を示していない・[反映済み] なのに段が欠ける行（元の記録を確かめる）
@@ -42,7 +42,7 @@ from work_paths import WorkPathError, iter_unit_ids, resolve_unit  # noqa: E402
 KIND_LABEL = {
     "loop": "未完了の評価ループ",
     "handoff": "評価2の手渡し待ち",
-    "held": "goal の未返答の保留",
+    "held": "未返答の保留",
     "adopted_unfinished": "反映途中の採用・承認",
     "adopted_check": "採用・承認の記録を確かめる",
     "held_check": "返答済みかもしれない保留（元の判断を確かめる）",
@@ -51,8 +51,10 @@ KIND_LABEL = {
 
 _CHAPTER_RE = re.compile(r"第\s*([0-9０-９]+)\s*章")
 # 値は印のあとの一語（版・run・op、検証は OK）。空白・括弧から先は添え書きとして読まない。
-_STEP_RE = re.compile(r"\[段\]\s*(保存|検証|同期)\s*[:：][ \t]*([^\s（(\[|]*)")
+_STEP_RE = re.compile(r"\[段\]\s*(着手|設計|保存|検証|同期)\s*[:：][ \t]*([^\s（(\[|]*)")
 _STEPS = ("保存", "検証", "同期")
+# 保存の前の段（子エピソードの承認のあとの同期で書く。任意）。着手の値は変更前の版、設計は OK。
+_PRE_STEPS = ("着手", "設計")
 # 古い書式で返答を自由に書いた可能性のある語。返答済みとは判定せず、確かめる対象として出すためだけに使う。
 _LEGACY_ANSWER_RE = re.compile(r"(?<!未)承認(?!待ち)|却下")
 _HEADER_LINE_RE = re.compile(r"^\s*(?:[-*]\s*)?([^:：|]+?)\s*[:：]\s*(.*?)\s*$")
@@ -116,19 +118,43 @@ def _cells(line: str) -> list[str] | None:
     return cells
 
 
-def collect_loop(path: Path, work: Path, result: Result) -> None:
+def collect_loop(path: Path, work: Path, result: Result) -> bool:
+    """未完了の loop.md を拾う。未完了なら True（同じフォルダの採否表も読む）。"""
     text = _read(path, work, result)
     if text is None:
-        return
+        return False
     values = _headers(text)
     if values.get("状態", "") != "未完了":
-        return
+        return False
     next_step = values.get("次の段", "")
     kind = "handoff" if "手渡し" in next_step else "loop"
     result.chapter_items.append(
         Item(kind, _to_int(values.get("対象章", "")), path.relative_to(work).as_posix(), next_step,
-             f"作業種別: {values.get('作業種別', '')}")
+             f"作業種別: {values.get('作業種別', '')}"
+             + (REJUDGE_NOTE if values.get("再判定待ち", "") == "あり" else ""))
     )
+    return True
+
+
+REJUDGE_STEP = "追加後の再判定"
+REJUDGE_NOTE = "。子エピソードの再判定待ち（確認待ちが解消したら先に追加後の再判定）"
+
+
+def _apply_rejudge(loop_item: Item, rows: list[Item]) -> None:
+    """再判定待ち: あり のループで、未返答の保留が残っていなければ次の段を追加後の再判定として出す。
+
+    novel-review-loop「足したあとの再判定」: 確認待ちが解消したら、loop.md の次の段（仕上げ3小段・評価2 など）
+    より先に再判定へ進む。loop.md の値は detail に残す（ファイルは書き換えない）。
+    """
+    if REJUDGE_NOTE not in loop_item.detail or loop_item.kind != "loop":
+        return
+    if loop_item.next_step == REJUDGE_STEP:
+        return
+    # 未返答・返答を確かめる行・反映の途中の行が残るあいだは、それが先（loop.md の値のまま）
+    if any(item.kind in ("held", "held_check", "adopted_unfinished", "adopted_check") for item in rows):
+        return
+    loop_item.detail += f"。loop.md の次の段は「{loop_item.next_step or '（空）'}」（再判定が先）"
+    loop_item.next_step = REJUDGE_STEP
 
 
 def collect_triage(path: Path, work: Path, result: Result) -> None:
@@ -183,9 +209,23 @@ def _normalize(value: str) -> str:
 
 def _step_ok(name: str, value: str) -> bool:
     value = _normalize(value)
-    if name == "検証":
+    if name in ("検証", "設計"):
         return value.upper() == "OK"
     return bool(value) and value.upper() not in _FAILURE_VALUES and value.upper() not in _ABSENT_VALUES
+
+
+def _split_pre(order: tuple[str, ...]) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
+    """先頭の保存の前の段（着手 → 設計の順に一度ずつ、どちらも任意）と残りに分ける。順が崩れていれば None。"""
+    index = 0
+    pre: list[str] = []
+    for name in _PRE_STEPS:
+        if index < len(order) and order[index] == name:
+            pre.append(name)
+            index += 1
+    rest = order[index:]
+    if any(name in _PRE_STEPS for name in rest):
+        return None
+    return tuple(pre), rest
 
 
 def _adopted_item(category: str, where: str, rest: str, chapter: int | None, source: str) -> Item | None:
@@ -197,15 +237,27 @@ def _adopted_item(category: str, where: str, rest: str, chapter: int | None, sou
     if not found:
         note = "[反映済み] はあるが段の印が無い" if marked_done else "段の印が無い（古い書式の可能性）"
         return Item("adopted_check", chapter, source, check, f"{category} {where}。{note}")
-    present = order
     done = "、".join(f"{name}={value.strip() or '（空）'}" for name, value in found)
     bad = [name for name, value in found if not _step_ok(name, value.strip())]
     if bad:
         return Item("adopted_check", chapter, source, check + "（" + "・".join(bad) + "の印が成功を示していない）",
                     f"{category} {where}。段: {done}")
-    if present not in _VALID_PREFIXES:
-        return Item("adopted_check", chapter, source, check + "（段が保存 → 検証 → 同期の順に一度ずつ記録されていない。保存からやり直さない）",
+    split = _split_pre(order)
+    present = split[1] if split else order
+    if split is None or (present and present not in _VALID_PREFIXES):
+        return Item("adopted_check", chapter, source, check + "（段が（着手 → 設計 →）保存 → 検証 → 同期の順に一度ずつ記録されていない。保存からやり直さない）",
                     f"{category} {where}。段: {done}")
+    if not present:
+        pre = split[0]
+        if marked_done:
+            return Item("adopted_check", chapter, source, check + "（[反映済み] だが保存・検証・同期の印が無い）",
+                        f"{category} {where}。段: {done}")
+        if pre[-1] == "設計":
+            step = "保存から再開（設計・YAML の段は済み。設計の項を足し直さない）"
+        else:
+            step = ("設計から再開（先に novel_sub_episode_sync_check.py --episode で、設計の項・登録が"
+                    "途中まで済んでいないか確かめる。同じ文の項を二重に足さない）")
+        return Item("adopted_unfinished", chapter, source, step, f"{category} {where}。済んだ段: {done}")
     if len(present) == len(_STEPS):
         return None if marked_done else Item("adopted_unfinished", chapter, source, "[反映済み] を書く",
                                              f"{category} {where}。済んだ段: {done}")
@@ -256,7 +308,14 @@ def collect(work: Path) -> Result:
             continue
         base = unit.base
         for loop in sorted(base.glob("loop_*/loop.md")):
-            collect_loop(loop, work, result)
+            if collect_loop(loop, work, result):
+                loop_item = result.chapter_items[-1]
+                start, errors_before = len(result.chapter_items), len(result.errors)
+                # 完了したループの採否表は読まない（終わった回の保留・承認を途中の作業に数えない）
+                for triage_r in sorted(loop.parent.glob("triage_r*.md")):
+                    collect_triage(triage_r, work, result)
+                if len(result.errors) == errors_before:  # 読めない採否表があれば未返答を確かめられない
+                    _apply_rejudge(loop_item, result.chapter_items[start:])
         triage = base / "triage.md"
         if triage.is_file():
             collect_triage(triage, work, result)

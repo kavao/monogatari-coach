@@ -39,6 +39,18 @@ LENGTH_REPORT_RATIO = 0.10
 FLOOR_SLACK = 0.10
 # D21: Deepen（OP-R）で埋めてよい不足の上限。これ以上の不足は、出来事を足す設計追加へ回す。
 DESIGN_SHORTAGE_LIMIT = 0.10
+# 起草の保存後に子エピソードの案を出す判定（計画 20261216_friendly-sub-episode-proposal D1・D3・D6）。
+# 不足率は床（OFF は章の目標）に対する比で、指示目標に対する DESIGN_SHORTAGE_LIMIT とは分母が違う。
+SUB_EPISODE_PROPOSAL_RATIO = 0.07
+# 「迷ったら出す」の試行: この比以上 PROPOSAL 未満でも、EndingRush が残るか、
+# padding の候補が異なる行に SUB_EPISODE_PADDING_MIN 件以上あれば案を出す。
+SUB_EPISODE_TRIAL_RATIO = 0.05
+SUB_EPISODE_PADDING_MIN = 3
+# 子エピソード1つの見込み字数（初回。167d 第3章の実測は約220字）。
+SUB_EPISODE_EST_CHARS = 220
+# 一回の提示の上限と、章ごとの提案回数の上限。
+SUB_EPISODE_MAX_PRESENTED = 4
+SUB_EPISODE_MAX_ROUNDS = 2
 
 
 def shortage_ratio(target_chars: int, current_chars: int) -> float:

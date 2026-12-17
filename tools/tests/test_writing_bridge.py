@@ -639,6 +639,16 @@ def test_range_mismatch_does_not_count_as_text_state_success(tmp_path: Path) -> 
     assert first.confirmation.value != "match"
 
 
+@pytest.mark.parametrize("text_path", [
+    "novels/000_neutral_trip/_novel_text/novel_text01.md",
+])
+def test_prepare_rejects_wrong_relative_text_path(tmp_path: Path, text_path: str) -> None:
+    work = _copy_ok(tmp_path)
+    with pytest.raises(BridgeError, match="relative to the work folder"):
+        _prepare_ok(work, text_path=text_path, selector=None)
+    assert not (work / "_work" / "writing" / "ch01-001" / "run-0001").exists()
+
+
 def test_prepare_new_allows_missing_text_file(tmp_path: Path) -> None:
     work = _copy_ok(tmp_path)
     run = _prepare_ok(

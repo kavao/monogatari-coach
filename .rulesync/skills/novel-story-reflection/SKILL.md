@@ -114,7 +114,7 @@ novel_text(\d+)(?:_(\d+))?\.md
 - `begin` に渡す材料（`evidence.json`）と、`apply-design` / `apply-meta` に渡す意図した全文（`intended_design.md`・`intended_meta.md`）は、`novels/<作品>/_work/story_reflection/staging/<YYYYMMDD_HHMM>_<対象>/`（例 `20261024_1830_ch05/`。時分は作る直前に時計で取った実時刻）に置く。`_story_work/`・`_reader/_sr_staging/`・`_reader/_work/` など、ほかの場所を作らない。staging は操作の材料で正本ではない。`done` のあとも消さずに残してよい（消すのは作者が求めたときだけ）。
 
 1. `inspect` で current / 最後の状態遷移 / lock を見る。孤児（`ORPHAN`）なら新規同期も自動完了もしない。ユーザーが明示したときだけ `resume`（active のみ）または `close-orphan`（active の孤児のみ）。`done` / `failed` は `resume` しない。
-2. 入力ハッシュと意図ハッシュを `hash` で取る。対象本文は項作業なら第N章の全項ファイルを含める。
+2. 意図した設計書とメタの全文はそれぞれ元の改行を保ち、混在がないか確認する。`evidence` で同じ章の全項を含む入力ハッシュと意図ハッシュをまとめて取得し、出力したファイルをそのまま `begin` に渡す。既存の材料は上書きせず、再開なら先に `inspect` で進行状況を確認する。
 3. `begin` で新規 `prepared(transition_seq=1)` だけを追加する。既存の `done` / `failed` は検証するだけで、状態遷移として再追記しない。`journal_seq` は継続する。active 中は `JOB_CONFLICT` / `未完了（同期中の operation あり）`。lock 取得不能は `未完了（同期ロック取得不能）`。lock を盗まない。
 4. **更新**なら意図した設計書全文を `--file` に渡し `apply-design`。対象範囲以外は読込文面のまま保持する。テーマ・将来章・制約は動かさない。
 5. **差分なし**（旧版根拠あり）なら設計書は置換せず、`intended_design_sha256` を入力と同じにして `apply-design`（変更なしで `verified`）する。
@@ -123,15 +123,15 @@ novel_text(\d+)(?:_(\d+))?\.md
 8. `done` / `failed` のあと lock が残ったら、チャットの「消して」だけでは消さない。`lock-inspect` で terminal 一致を確認してから `lock-release`。`lock_released` は正式名の削除成功後だけ journal へ追記する。削除失敗では成功イベントを残さない。active / 孤児は解除不可。
 
 ```bash
-python tools/story_reflection_op.py inspect novels/<作品>
-python tools/story_reflection_op.py resolve novels/<作品> --text novel_text18.md
-python tools/story_reflection_op.py hash novels/<作品>/design_specification.md
-python tools/story_reflection_op.py begin novels/<作品> --evidence novels/<作品>/_work/story_reflection/staging/<日時>_<対象>/evidence.json
-python tools/story_reflection_op.py apply-design novels/<作品> --file novels/<作品>/_work/story_reflection/staging/<日時>_<対象>/intended_design.md
-python tools/story_reflection_op.py apply-meta novels/<作品> --file novels/<作品>/_work/story_reflection/staging/<日時>_<対象>/intended_meta.md
-python tools/story_reflection_op.py fail novels/<作品> --reason STALE_EVIDENCE
-python tools/story_reflection_op.py lock-inspect novels/<作品>
-python tools/story_reflection_op.py lock-release novels/<作品>
+uv run python tools/story_reflection_op.py inspect novels/<作品>
+uv run python tools/story_reflection_op.py resolve novels/<作品> --text novel_text18.md
+uv run python tools/story_reflection_op.py evidence novels/<作品> --text novel_text18.md --intended-design novels/<作品>/_work/story_reflection/staging/<日時>_<対象>/intended_design.md --intended-meta novels/<作品>/_work/story_reflection/staging/<日時>_<対象>/intended_meta.md --out novels/<作品>/_work/story_reflection/staging/<日時>_<対象>/evidence.json
+uv run python tools/story_reflection_op.py begin novels/<作品> --evidence novels/<作品>/_work/story_reflection/staging/<日時>_<対象>/evidence.json
+uv run python tools/story_reflection_op.py apply-design novels/<作品> --file novels/<作品>/_work/story_reflection/staging/<日時>_<対象>/intended_design.md
+uv run python tools/story_reflection_op.py apply-meta novels/<作品> --file novels/<作品>/_work/story_reflection/staging/<日時>_<対象>/intended_meta.md
+uv run python tools/story_reflection_op.py fail novels/<作品> --reason STALE_EVIDENCE
+uv run python tools/story_reflection_op.py lock-inspect novels/<作品>
+uv run python tools/story_reflection_op.py lock-release novels/<作品>
 ```
 
 CLI の終了コード 0 以外は未完了。`確認済み` だけでは完了にしない。

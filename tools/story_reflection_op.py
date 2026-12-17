@@ -994,6 +994,81 @@ def cmd_resolve(paths: NovelPaths, filename: str) -> dict[str, Any]:
     return result
 
 
+def chapter_text_relpaths(paths: NovelPaths, chapter: int) -> list[str]:
+    """第N章の本文ファイル（novel_textNN.md と novel_textNN_Y.md）を `_novel_text/<名前>` で返す。"""
+
+    text_dir = paths.novel_dir / "_novel_text"
+    if not text_dir.is_dir():
+        return []
+    found: list[tuple[int, str]] = []
+    for path in text_dir.iterdir():
+        parsed = parse_body_filename(path.name)
+        if path.is_file() and parsed and parsed[0] == chapter:
+            found.append((parsed[1] or 0, f"_novel_text/{path.name}"))
+    return [rel for _, rel in sorted(found)]
+
+
+def cmd_evidence(
+    paths: NovelPaths,
+    texts: list[str],
+    *,
+    intended_design: Path,
+    intended_meta: Path,
+    operation_id: str | None = None,
+    out: Path | None = None,
+) -> dict[str, Any]:
+    """begin に渡す evidence を今のファイルから組み立てる（設計書・_meta.md・本文は書かない）。
+
+    対象は --text の本文ファイル名から resolve で一つに決める（複数渡すときは同じ対象に解決すること）。
+    input_text_sha256 には、渡した本文に加えて同じ章の本文ファイルをすべて含める（項作業でも全項）。
+    intended_chapter_sha256 は intended_design_sha256 と同じ値にする。
+    """
+
+    if not paths.design.is_file():
+        raise OpError("MISSING", "未完了（設計書が無い）")
+    if not texts:
+        raise OpError("USAGE", "--text が要る")
+    for path in (intended_design, intended_meta):
+        if not path.is_file():
+            raise OpError("MISSING", f"意図した全文のファイルが無い: {path}")
+    design_text = paths.design.read_text(encoding="utf-8")
+    resolved = [resolve_target(design_text, Path(name).name) for name in texts]
+    bad = next((item for item in resolved if not item.get("ok")), None)
+    if bad:
+        raise OpError("UNRESOLVED", f"未完了（解決不能）: {bad.get('message')}", payload=bad)
+    labels = sorted({item["label"] for item in resolved})
+    if len(labels) != 1:
+        raise OpError("USAGE", f"--text の対象が一つに決まらない: {', '.join(labels)}")
+    chapter = resolved[0]["chapter"]
+    relpaths = chapter_text_relpaths(paths, chapter)
+    for name in texts:
+        rel = f"_novel_text/{Path(name).name}"
+        if rel not in relpaths:
+            relpaths.append(rel)
+    hashes = file_hashes(paths, relpaths)
+    intended_design_hash = sha256_file(intended_design)
+    evidence = {
+        "target": labels[0],
+        "input_design_sha256": hashes["design"],
+        "input_meta_sha256": hashes["meta"],
+        "input_text_sha256": hashes["texts"],
+        "intended_design_sha256": intended_design_hash,
+        "intended_chapter_sha256": intended_design_hash,
+        "intended_meta_sha256": sha256_file(intended_meta),
+    }
+    if operation_id:
+        evidence["operation_id"] = operation_id
+    payload: dict[str, Any] = {"evidence": evidence, "write_scope": resolved[0]["write_scope"]}
+    if out is not None:
+        if out.exists():
+            raise OpError("EXISTS", f"未完了（evidence を上書きしない）: {out}")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        with out.open("x", encoding="utf-8", newline="\n") as handle:
+            handle.write(json.dumps(evidence, ensure_ascii=False, indent=2) + "\n")
+        payload["path"] = str(out)
+    return payload
+
+
 def cmd_inspect(paths: NovelPaths) -> dict[str, Any]:
     return inspect_payload(paths)
 
@@ -1470,6 +1545,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_lock_release = sub.add_parser("lock-release", help="terminal 一致のときだけ lock を消す")
     p_lock_release.add_argument("novel")
 
+    p_evidence = sub.add_parser("evidence", help="begin に渡す evidence を今のファイルから作る（正本は書かない）")
+    p_evidence.add_argument("novel")
+    p_evidence.add_argument("--text", action="append", required=True, help="novel_textNN.md または novel_textNN_Y.md")
+    p_evidence.add_argument("--intended-design", required=True, help="意図した設計書の全文")
+    p_evidence.add_argument("--intended-meta", required=True, help="意図した _meta.md の全文")
+    p_evidence.add_argument("--operation-id")
+    p_evidence.add_argument("--out", help="evidence.json の書き先（既存なら止まる）")
+
     p_begin = sub.add_parser("begin", help="新規 operation の prepared だけを追加")
     p_begin.add_argument("novel")
     p_begin.add_argument("--evidence", help="hashes と target の JSON")
@@ -1519,6 +1602,17 @@ def run_command(args: argparse.Namespace) -> dict[str, Any]:
         return emit(payload, message=payload.get("message"))
     if args.command == "resolve":
         return emit(cmd_resolve(paths, args.text))
+    if args.command == "evidence":
+        return emit(
+            cmd_evidence(
+                paths,
+                args.text,
+                intended_design=Path(args.intended_design),
+                intended_meta=Path(args.intended_meta),
+                operation_id=args.operation_id,
+                out=Path(args.out) if args.out else None,
+            )
+        )
     if args.command == "begin":
         return emit(cmd_begin(paths, load_evidence(args), archive=args.archive))
     if args.command == "apply-design":

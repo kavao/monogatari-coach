@@ -693,3 +693,76 @@ def test_sequential_chapter_bridge_grammar_contract_is_explicit() -> None:
     assert "`receive` 前に候補へ `grammar --fix-dry-run`" in writing
     assert "publish後の正本へこの節の `--fix` を直接適用しない" in writing
     assert "writing_bridge の候補は `receive` 前に校正" in workflow
+
+
+SUB_EPISODE_HELD = "保留（子エピソード・承認待ち）"
+
+
+def test_sub_episode_proposal_contract_reaches_entry_loop_goal_and_docs() -> None:
+    """起草のあとに床へ届かない章へ子エピソードの案を出す（計画 20261216_friendly-sub-episode-proposal）。"""
+    skills = ROOT / ".rulesync" / "skills"
+    loop = (skills / "novel-review-loop/SKILL.md").read_text(encoding="utf-8")
+    section = _section(loop, "## 子エピソードの案（床に届かない章）")
+    for phrase in (
+        "novel_sub_episode_need.py", SUB_EPISODE_HELD, "第N章 提案<回>-<番号>", "承認（子エピソード）",
+        "却下（子エピソード）", "「足さない」", "再提案（子エピソード）", "過去の出来事を新しく作らない",
+        "肯定形", "novel_sub_episode_sync_check.py", "--require-complete", "--expect-eol",
+        "story_reflection_op.py evidence", "追加後の再判定", "2回まで", "指示加筆の手順は使わない",
+    ):
+        assert phrase in section, phrase
+    # 数値は length.py が正。スキルへ写さない
+    for number in ("7%", "0.07", "220字"):
+        assert number not in section, number
+    # 確認待ちの名指しと次の段の語に新しい区分が入る
+    assert SUB_EPISODE_HELD in _section(loop, "## 確認への返答")
+    assert "追加後の再判定" in _section(loop, "## 作業記録と再開")
+    assert "追加後の再判定" in _section(loop, "## METRON ON")
+    # 子エピソードの反映のあとは仕上げへ進まない。保留でも分量が足りたと読まない。--target は字数。
+    answer = _section(loop, "## 確認への返答")
+    assert "子エピソード以外は、反映したあと" in answer and "必ず `追加後の再判定` へ" in answer
+    assert "保留を「分量は足りた」と読まない" in section and "--target <章の目標字数>" in section
+    assert "CHRONOS ON の作品は、当該場面のイベントに子エピソードを" in section
+    assert "子エピソードは仕上げ3小段にせず、いつも `追加後の再判定`" in _section(loop, "## METRON ON")
+    assert "--intended-design <staging の設計書>" in section
+    # P3.1: 保存は場面と run の組、確認待ちが解けたら再判定待ちを先に見る、評価2のあとは評価し直さない、
+    # 終了コード 2 は推測で進まない、章の不足は相殺しない、uv run で起動する
+    for phrase in ("`[段] 保存: <場面>/<run>`", "`再判定待ち: あり`", "最後の返答が承認でも却下でも",
+                   "評価をし直さず（評価3はしない）", "推測で進めずその段で止め", "相殺しない",
+                   "`uv run python tools/novel_beat_intent_check.py"):
+        assert phrase in section, phrase
+    assert "\n4. ON: `python " not in section
+    assert "再判定待ち（あり / なし" in _section(loop, "## 作業記録と再開")
+    # P4b: 保存の前の段の印、再提案の行の置き場、山の印
+    for phrase in ("`[段] 着手: <変更前の版>`", "`[段] 設計: OK`", "保存の段を飛ばさない",
+                   "`loop.md` の無いフォルダに採否表だけを置かない"):
+        assert phrase in section, phrase
+    assert "`[段] 着手: <変更前の版>`" in _section(loop, "## 採否表の行の記録")
+    text_output = (skills / "novel-text-file-output/SKILL.md").read_text(encoding="utf-8")
+    assert "山の Beat の注には「（章の山）」を足す" in text_output
+
+    friendly = (skills / "friendly-entry/SKILL.md").read_text(encoding="utf-8")
+    assert "使う番号を教えてください（使わないなら『足さない』）" in friendly
+    goal = (skills / "novel-goal-mode/SKILL.md").read_text(encoding="utf-8")
+    delegate = _section(goal, "## お任せ（判断を任せて書き切る）")
+    for phrase in ("起草のあとの子エピソードの案", "**子エピソードの案**", "採れる案が一つも無ければその章で止まる",
+                   "執筆前の設計密度の承認は、この例外に入れない", "前に必ず再判定を通す",
+                   "OFF は章の `need_total`"):
+        assert phrase in delegate, phrase
+
+    spec = (RULES / "workflow-specification.md").read_text(encoding="utf-8")
+    assert "案を出す判定とは別" in spec and "novel_sub_episode_need.py" in spec
+    length_ops = (ROOT / "_how_to.example/length_ops.md").read_text(encoding="utf-8")
+    assert "**起草のあとの提案**" in length_ops and "過去の出来事を新しく作らない" in length_ops
+    writing = (skills / "novel-text-file-output/SKILL.md").read_text(encoding="utf-8")
+    density = _section(writing, "## 執筆前の設計密度（分量は出来事の数で用意する）")
+    assert "過去の出来事を新しく作らない" in density and "肯定形" in density
+    assert "書いて保存したあとの床への不足は" in density  # 起草前の止まりと起草後の提案を分ける
+    refinement = (skills / "novel-refinement-output/SKILL.md").read_text(encoding="utf-8")
+    assert SUB_EPISODE_HELD in refinement
+    assert "承認した子エピソードの反映は直接更新せず" in refinement
+
+    docs = (ROOT / "docs/workflow/friendly-entry.md").read_text(encoding="utf-8")
+    assert "## 書いた章が短いとき（足せる出来事の案）" in docs
+    tools_doc = (ROOT / "docs/tools/index.md").read_text(encoding="utf-8")
+    for tool in ("novel_sub_episode_need.py", "novel_sub_episode_sync_check.py", "story_reflection_op.py evidence"):
+        assert tool in tools_doc, tool
