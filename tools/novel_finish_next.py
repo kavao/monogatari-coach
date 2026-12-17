@@ -77,21 +77,40 @@ def decide(work: Path, chapter: int, target: int | None = None) -> dict:
             result.update(status="wait" if item.kind == "handoff" else "resume", next_step=item.next_step,
                           reason=item.detail, source=[i.source for i in loops])
             if item.next_step == "追加後の再判定":
-                judgement = need.judge(work, chapter, target=target)
+                loop_path = work / item.source
+                values = pending._headers(loop_path.read_text(encoding="utf-8"))
+                saved_goal = values.get("増量目標字数")
+                evaluated = (loop_path.parent / "triage_r2.md").is_file() or values.get("評価2実施済み") == "はい"
+                after_addition = "仕上げ3小段" if evaluated else "評価2"
+                if saved_goal == "指定なし":
+                    # 判定はしないが、採否表の未返答と読めない記録は先に見る。
+                    triage, triage_errors = need.read_triage(work, chapter)
+                    if triage_errors:
+                        result.update(status="error", next_step="判定できない記録を確認",
+                                      reason="記録を読めない: " + "、".join(triage_errors))
+                    elif triage.held:
+                        result.update(status="wait", next_step="返答待ち",
+                                      reason=f"未返答の子エピソードの案が {triage.held} 件ある（返答が先）")
+                    else:
+                        result.update(next_step=after_addition, reason="字数指定のない追加は採用分で終了")
+                    return result
+                if saved_goal is not None:
+                    judgement = need.judge(work, chapter, expand_to=int(saved_goal))
+                else:
+                    judgement = need.judge(work, chapter, target=target)
                 result["need"] = asdict(judgement)
                 if judgement.errors:
                     result.update(status="error", next_step="判定できない記録を確認", reason=judgement.reason)
+                elif judgement.triage.held:
+                    result.update(status="wait", next_step="返答待ち",
+                                  reason=f"未返答の子エピソードの案が {judgement.triage.held} 件ある（返答が先）")
+                elif saved_goal is not None and judgement.status == need.STATUS_HOLD:
+                    result.update(status="wait", next_step="増量前の版を確認", reason=judgement.reason)
                 elif judgement.status == need.STATUS_PROPOSE:
                     result.update(status="propose", next_step="子エピソードを提案", reason=judgement.reason)
-                elif judgement.status == need.STATUS_STOP and judgement.triage.held:
-                    result.update(status="wait", next_step="返答待ち", reason=judgement.reason)
                 else:
                     # 評価2の後の再判定なら評価を繰り返さない。
-                    loop_path = work / item.source
-                    triage2 = loop_path.parent / "triage_r2.md"
-                    values = pending._headers(loop_path.read_text(encoding="utf-8"))
-                    evaluated = triage2.is_file() or values.get("評価2実施済み") == "はい"
-                    result.update(next_step="仕上げ3小段" if evaluated else "評価2", reason=judgement.reason)
+                    result.update(next_step=after_addition, reason=judgement.reason)
             return result
         finished = completed_loops(work, chapter)
         if finished:

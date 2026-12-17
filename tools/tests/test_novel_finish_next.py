@@ -49,6 +49,34 @@ def test_partial_approval_then_rejected_rejudges(work):
     assert finish.decide(work, 3, 1000)["status"] == "propose"
 
 
+def test_one_off_addition_does_not_reopen_the_old_target(work):
+    loop(work, step="追加後の再判定", extra="増量目標字数: 指定なし\n評価2実施済み: はい\n")
+    assert finish.decide(work, 3, target=4000)["next_step"] == "仕上げ3小段"
+
+
+@pytest.mark.parametrize("goal", ["指定なし", "1100", "1200"])
+def test_addition_still_waits_for_held_rows(work, goal):
+    put(work / "_novel_text/novel_text03.md", "あ" * 1100)
+    loop(work, step="追加後の再判定", extra=f"増量目標字数: {goal}\n評価2実施済み: はい\n")
+    other = work / "_work/reader/20261216/loop_0800"
+    put(other / "loop.md", "対象章: 3\n状態: 完了\n次の段: \n")
+    put(other / "triage_r1.md", "| 区分 | どこ | 内容 | メモ |\n| --- | --- | --- | --- |\n"
+        "| 保留（子エピソード・承認待ち） | 第3章 提案1-1 | 布 | |\n")
+    result = finish.decide(work, 3)
+    assert result["status"] == "wait" and result["next_step"] == "返答待ち"
+    assert "未返答" in result["reason"]
+
+
+def test_expansion_resumes_against_fixed_goal(work):
+    loop(work, step="追加後の再判定", extra="増量目標字数: 1100\n")
+    body = work / "_novel_text/novel_text03.md"
+    put(body, "あ" * 1050)
+    result = finish.decide(work, 3)
+    assert result["status"] == "propose" and result["need"]["missing"] == 50
+    put(body, "あ" * 1100)
+    assert finish.decide(work, 3)["next_step"] == "評価2"
+
+
 def test_after_evaluation_two_do_not_evaluate_again(work):
     p = loop(work, step="仕上げ3小段", extra="再判定待ち: あり\n")
     put(p.parent / "triage_r2.md", "| 区分 | どこ | 内容 | メモ |\n| --- | --- | --- | --- |\n")

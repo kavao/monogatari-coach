@@ -450,6 +450,73 @@ def _two_scenes_same_run_numbers(tmp_path):
     return work
 
 
+@pytest.mark.parametrize("on", [True, False])
+def test_expand_existing_chapter_above_floor(tmp_path, on, capsys):
+    work = _novel(tmp_path, metron=on, text="あ" * 1200)
+    if on:
+        _run(work, 1, {"open": 400, "peak": 400, "close": 400})
+    assert main([str(work), "--chapter", "3", "--add-chars", "450", "--json"]) == 0
+    first = json.loads(capsys.readouterr().out)
+    assert first["chapter_target"] == 1650 and first["need_total"] == 3
+    assert first["presented"] == 4 and first["missing"] == 450
+    if on:
+        assert first["scenes"][0]["placement"]
+    assert judge(work, 3, expand_to=1200).status == "案なし"
+    _triage(work, ["| 保留（子エピソード・承認待ち） | 第3章 提案1-1 | A | |"])
+    assert judge(work, 3, expand_to=1650).presented == 0
+
+
+def test_expansion_start_resets_rounds_but_keeps_decline(tmp_path):
+    work = _novel(tmp_path, metron=False, text="あ" * 1200)
+    old = ["| 承認（子エピソード） | 第3章 提案1-1 | A | |", "| 承認（子エピソード） | 第3章 提案2-1 | B | |"]
+    _triage(work, old, day="20261101")
+    assert judge(work, 3, add_chars=1000).status == "止める"
+    _triage(work, ["| 増量開始（子エピソード） | 第3章 | あと1000字 | |"])
+    r = judge(work, 3, add_chars=1000)
+    assert r.status == "案を出す" and r.triage.rounds == 0 and r.triage.max_round == 2
+    _triage(work, ["| 却下（子エピソード） | 第3章 提案1-1 | A | 足さない |"], day="20261101")
+    assert judge(work, 3, add_chars=1000).status == "止める"
+
+
+@pytest.mark.parametrize("old_in_goal", [True, False])
+def test_same_day_expansion_uses_recorded_round_not_path_order(tmp_path, old_in_goal):
+    work = _novel(tmp_path, metron=False, text="あ" * 1200)
+    day = work / "_work/reader/20261217"
+    old, new = day / "triage.md", day / "loop_1200/triage_r1.md"
+    new.parent.mkdir(parents=True)
+    if not old_in_goal:
+        old, new = new, old
+    old.write_text("| 却下（子エピソード） | 第3章 提案1-1 | A | |\n"
+                   "| 却下（子エピソード） | 第3章 提案2-1 | B | |\n", encoding="utf-8")
+    rows = "| 増量開始（子エピソード） | 第3章 | あと1000字 | 開始前の最大提案番号: 2 |\n"
+    for count in range(3):
+        new.write_text(rows, encoding="utf-8")
+        result = judge(work, 3, add_chars=1000)
+        assert (result.triage.max_round, result.triage.rounds) == (2 + count, count)
+        assert result.status == ("止める" if count == 2 else "案を出す")
+        rows += f"| 却下（子エピソード） | 第3章 提案{3 + count}-1 | C | |\n"
+
+
+def test_expansion_rejects_start_beyond_recorded_rounds(tmp_path):
+    work = _novel(tmp_path, metron=False, text="あ" * 1200)
+    day = work / "_work/reader/20261217"
+    day.mkdir(parents=True)
+    (day / "triage.md").write_text(
+        "| 増量開始（子エピソード） | 第3章 | あと1000字 | 開始前の最大提案番号: 2 |\n", encoding="utf-8")
+    result = judge(work, 3, add_chars=1000)
+    assert any("開始前の最大提案番号" in error for error in result.errors)
+    assert result.presented == 0
+
+
+def test_expansion_shared_across_scenes_and_stale_text_holds(tmp_path):
+    work = _two_scenes_same_run_numbers(tmp_path)
+    r = judge(work, 3, add_chars=440)
+    assert r.need_total == sum(s.need for s in r.scenes) == 2
+    assert r.presented == sum(s.presented for s in r.scenes) == 3
+    (work / "_novel_text/novel_text03.md").write_text("別の版", encoding="utf-8")
+    assert judge(work, 3, add_chars=440).status == "保留"
+
+
 def test_saved_run_with_scene_uses_only_that_scene(tmp_path):
     work = _two_scenes_same_run_numbers(tmp_path)
     _triage(work, ["| 承認（子エピソード） | 第3章 提案1-1 | a | "
