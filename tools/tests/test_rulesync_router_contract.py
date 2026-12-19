@@ -788,3 +788,32 @@ def test_response_intent_routes() -> None:
     writing = skill("novel-text-file-output")
     assert "相手の理解" in writing
     assert "応答の因果" in _section(writing, "## 既存作品の再起草（明示時の書き比べ）")
+
+
+def test_synopsis_opening_ending_routes() -> None:
+    """正本の参照と順序の検査。章同士が似ているかは判定しない。"""
+    def skill(name: str) -> str:
+        return (ROOT / ".rulesync" / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
+
+    entry = skill("friendly-entry")
+    assert any("昔のあらすじ" in row or "前に作ったあらすじ" in row
+               for row in entry.splitlines() if "novel-planning" in row)
+    planning = skill("novel-planning")
+    common = planning.split("## あらすじの作成・改善", 1)[1].split("\n## ", 1)[0]
+    assert "限定依頼を優先" in common and "指定章" in common and "承認を待つ" in common
+    assert "2章未満" in common and "意図が不明" in common
+    assert "Gate B 完了記録" in common and "承認状況が不明" in common
+    assert "範囲外の変更は承認まで行わない" in common and "別案" in common
+    router = (RULES / "overview.md").read_text(encoding="utf-8")
+    assert any("あらすじを作る・改善する" in row and "novel-planning" in row for row in router.splitlines())
+    b3 = planning.index("### B3.")
+    b4 = planning.index("### B4.")
+    assert "A12" in planning[b3:b4]
+    assert b4 < planning.index("6. **口語化**", b4) < planning.index("（A12）", b4) < planning.index("### B4.5.")
+    arrange = skill("novel-plot-arrange")
+    assert "既存のあらすじを改善するとき" in _section(arrange, "### 8. 案として見せる")
+    assert "入りと締め" in _section(arrange, "### 9. 反映する")
+    assert "前後章と入り方" in skill("novel-text-file-output")
+    leaf = (ROOT / "_how_to.example/synopsis_presentation.md").read_text(encoding="utf-8")
+    assert leaf.count("| A12 |") == 1
+    assert "A12" in _section(leaf, "## 6. 章出来事（設計書のあらすじ）")
