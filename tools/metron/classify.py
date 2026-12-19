@@ -124,7 +124,6 @@ def classify_metrics(
     payload = metrics.metrics
     findings: list[Finding] = []
     scene_floor = beat_plan.generation.chars_floor
-    scene_floor_met = bool(payload.scene.coverage and payload.scene.chars >= scene_floor)
     truncated = payload.finish_reason in _TRUNCATION_REASONS
     if truncated:
         findings.append(
@@ -234,7 +233,7 @@ def classify_metrics(
                     failure=Failure.ENDING_RUSH,
                     observed=payload.scene.head_tail_ratio,
                     threshold=ending_threshold,
-                    auto_repair=not scene_floor_met,
+                    auto_repair=False,
                     reason="tail Beat density is below the calibrated ending threshold",
                 )
             )

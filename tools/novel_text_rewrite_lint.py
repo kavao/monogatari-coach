@@ -398,6 +398,7 @@ def lint_file(
     skip_patterns: list[re.Pattern[str]],
     allowlist: list[re.Pattern[str]],
     rel_path: str,
+    allowed_repeats: tuple[str, ...] = (),
 ) -> list[Issue]:
     issues: list[Issue] = []
     try:
@@ -461,7 +462,7 @@ def lint_file(
     if indent_rule:
         issues.extend(_check_paragraph_indent(lines, indent_rule, skip_patterns, allowlist, rel_path))
     if repeat_rule:
-        issues.extend(_check_repeated_phrases(lines, repeat_rule, skip_patterns, rel_path))
+        issues.extend(_check_repeated_phrases(lines, repeat_rule, skip_patterns, rel_path, allowed_repeats))
     if negation_end_rule:
         issues.extend(
             _check_negation_sentence_end(
@@ -741,6 +742,7 @@ def _check_repeated_phrases(
     rule: RuleDef,
     skip_patterns: list[re.Pattern[str]],
     rel_path: str,
+    allowed_repeats: tuple[str, ...] = (),
 ) -> list[Issue]:
     """ファイル内で同じ10字の語句が3回以上出る箇所（候補。3回目の行に1件だけ出す）。"""
     from metron.repetition import repeated_phrase_lines
@@ -750,7 +752,7 @@ def _check_repeated_phrases(
     return [
         Issue(level=rule.level, rule_id=rule.id, message=rule.message, file=rel_path,
               line=line_no, matched=f"{phrase}（{count}回）")
-        for phrase, count, line_no in repeated_phrase_lines(body)
+        for phrase, count, line_no in repeated_phrase_lines(body, allowed=allowed_repeats)
     ]
 
 
@@ -934,6 +936,7 @@ def print_fix_summary(fix_results: list[dict[str, Any]], final_result: dict[str,
 def run_lint(
     target: Path,
     *,
+    allowed_repeats: tuple[str, ...] = (),
     profile: str = "default",
     strict: bool = False,
     root: Path | None = None,
@@ -947,6 +950,8 @@ def run_lint(
         target = target.resolve()
 
     novel_dir: Path | None = None
+    if allowed_repeats and target.is_dir():
+        raise ValueError("場面の反復許可は単一ファイルに限定してください")
     if target.is_dir():
         novel_dir = target
     elif target.is_file():
@@ -1001,6 +1006,7 @@ def run_lint(
                 skip_patterns=skip_patterns,
                 allowlist=allowlist,
                 rel_path=rel,
+                allowed_repeats=allowed_repeats,
             )
         )
 
@@ -1141,7 +1147,17 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="--fix と同じ対象を確認するが、ファイルを変更しない",
     )
+    parser.add_argument("--scene-contract", type=Path, help="単一場面の原稿用。契約の意図した反復を候補から除外する")
     args = parser.parse_args(argv)
+    allowed_repeats = ()
+    if args.scene_contract:
+        if args.fix or args.fix_dry_run or not args.target.is_file():
+            parser.error("--scene-contract は場面単体のファイルの検査時だけ指定できます")
+        from metron.contract import load_scene_contract
+        try:
+            allowed_repeats = tuple(load_scene_contract(args.scene_contract).scene.allowed_repeats)
+        except (OSError, ValueError, yaml.YAMLError) as exc:
+            parser.error(str(exc))
 
     if args.fix or args.fix_dry_run:
         try:
@@ -1169,6 +1185,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         result = run_lint(
             args.target,
+            allowed_repeats=allowed_repeats,
             profile=args.profile,
             strict=args.strict,
             root=root,

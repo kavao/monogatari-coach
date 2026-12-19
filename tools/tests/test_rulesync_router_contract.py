@@ -766,3 +766,25 @@ def test_sub_episode_proposal_contract_reaches_entry_loop_goal_and_docs() -> Non
     tools_doc = (ROOT / "docs/tools/index.md").read_text(encoding="utf-8")
     for tool in ("novel_sub_episode_need.py", "novel_sub_episode_sync_check.py", "story_reflection_op.py evidence"):
         assert tool in tools_doc, tool
+
+
+def test_response_intent_routes() -> None:
+    """正本の参照先と文面だけを検査する。LLM の反映結果は別に試読する。"""
+    def skill(name: str) -> str:
+        return (ROOT / ".rulesync" / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
+
+    entry = skill("friendly-entry")
+    assert any("第N章を清書して" in row and "novel-review-loop" in row for row in entry.splitlines())
+    assert any("Native の「清書して」" in row and "novel-refinement-output" in row for row in entry.splitlines())
+    loop = skill("novel-review-loop")
+    assert "見送り（理由）" in loop and "novel-refinement-output" in loop
+    assert "novel-review-loop" in skill("novel-goal-mode")
+    refinement = skill("novel-refinement-output")
+    assert "allowed_repeats" in refinement
+    for guide in (refinement, loop, skill("novel-story-reflection")):
+        assert "後の出来事・決定・相手の理解・関係" in guide
+    for guide in (loop, skill("novel-goal-mode")):
+        assert "1件1行" in _section(guide, "## 完了報告")
+    writing = skill("novel-text-file-output")
+    assert "相手の理解" in writing
+    assert "応答の因果" in _section(writing, "## 既存作品の再起草（明示時の書き比べ）")

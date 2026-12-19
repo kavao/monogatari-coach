@@ -6,7 +6,9 @@ globs: [".rulesync/**", "tools/**", "docs/**", "_workingspace/**", "rulesync.jso
 
 # 概念正本
 
-このファイルは全作業に必要な最小の判断だけを置く。作品・画像・出版の詳細は [ワークフロー詳細仕様](workflow-specification.md) と該当スキルを正とする。
+## Monogatari Coach のクレド
+
+作者の意図と骨格を守り、演出は書き手に委ねる。測って読み、問題箇所だけ直す。制約には緩和条件を持たせる。
 
 ## Python 実行
 
@@ -149,8 +151,7 @@ globs: [".rulesync/**", "tools/**", "docs/**", "_workingspace/**", "rulesync.jso
 
 | 作業 | 正本 |
 | --- | --- |
-| Plan / Source Material / Writing / Refinement | 該当スキルと `workflow-specification.md` |
-| Tag / Manga / Illustration / Cover / Publishing | 該当スキルと `workflow-specification.md` |
+| 作品・画像・出版 | 該当スキルと [詳細仕様](workflow-specification.md) |
 | Reader / Editor Score / Consistency Audit / Reader Walk | `novel-reader-output` / `novel-evaluation-output` / `novel-reader-walk` |
 | METRON / CHRONOS / AUDIT_LOG | `workflow-specification.md` と `docs/architecture/` |
 | 執筆接続 | `writing_bridge` と `docs/architecture/writing-bridge.md` |

@@ -147,7 +147,9 @@ def test_models_marker_offsets_prompt_boundary() -> None:
     assert budget.chars_floor == 10
     assert budget.chars_instruction == instruction_target_chars(10)
     assert budget.chars_instruction > budget.chars_floor
-    assert "本文下限: 10字" in prompt
+    assert "配分の目安: 10字" in prompt
+    assert "清書用に記録" in prompt and "欠落判定" in prompt
+    assert "本文下限" not in prompt and "下限に届ける" not in prompt
     assert f"指示目標: {budget.chars_instruction}字" in prompt
     assert "固有の情報" in prompt
     assert "感情の変化" in prompt
@@ -242,8 +244,10 @@ def test_beat_thin_typical_gap_is_advisory() -> None:
 
 def test_expand_prompt_names_structure_floors() -> None:
     prompt = build_expand_prompt(_beat("b1", paragraphs=(2, None), dialogue_turns=(2, None)), "短い。")
+    assert "配分の目安" in prompt and "下限を超える" not in prompt
     assert "段落下限 2" in prompt
-    assert "会話往復下限 2" in prompt
+    assert "発話行数の下限 2" in prompt
+    assert "うなずきと重なるだけの相づちを足さない" in prompt
     assert "字数だけを同一段落へ足しても" in prompt
 
 

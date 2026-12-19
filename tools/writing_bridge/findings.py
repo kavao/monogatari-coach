@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from .models import ItemStatus, ReportDocument, ReportFinding
 
-REQUIRED_METRON_CODES = frozenset({"BeatMissing", "GenerationTruncated", "coverage", "span_order", "unmapped"})
+REQUIRED_METRON_CODES = frozenset({"FixedDialogueMismatch", "BeatMissing", "GenerationTruncated", "coverage", "span_order", "unmapped"})
 ADVISORY_METRON_CODES = frozenset({
     "TooShort",
     "BeatThin",

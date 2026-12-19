@@ -13,6 +13,7 @@ from metron.classify import (
     TRUNCATION_REASONS, load_model_calibration, CalibrationNotReady, classify_metrics,
 )
 from metron.contract import load_beat_plan
+from fixed_dialogue import fixed_dialogue_mismatches
 from metron.contract import load_scene_contract
 from metron.contract_fix import CONTRACT_FIX_TOKEN, ContractFixSpec
 from metron.length import (
@@ -121,6 +122,8 @@ def required_repair_reasons(metrics, plan, calibration, clean_text, spans) -> li
     if any(clean_text[left.end:right.start].strip()
            for left, right in zip(spans.spans, spans.spans[1:])):
         reasons.append("unmapped")
+    if not reasons and fixed_dialogue_mismatches(plan, clean_text, spans):
+        reasons.append("FixedDialogueMismatch")
     # 打ち切りは finish_reason だけで決まる。校正の有無によらず必須にする。
     if metrics.metrics.finish_reason in TRUNCATION_REASONS:
         reasons.append("GenerationTruncated")
@@ -318,7 +321,11 @@ def repair_begin(work_root: Path, *, scene_id: str, run_id: str,
         # 打切りなど開始できない必須異常は、契約修正でも先に止める。欠落 Beat は、
         # 書き直す Beat に含まれるときだけ契約修正の中で扱える。
         fix_ids = normalize_beat_ids(plan, raw_ids)
-        blocking = [item for item in required if item != "BeatMissing"]
+        blocking = [item for item in required if item not in {"BeatMissing", "FixedDialogueMismatch"}]
+        if "FixedDialogueMismatch" in required:
+            outside = set(fixed_dialogue_mismatches(plan, analyzed.clean_text, analyzed.spans)) - set(fix_ids)
+            if outside:
+                blocking.append("FixedDialogueMismatch: " + ", ".join(sorted(outside)))
         if "BeatMissing" in required:
             classified = classify_metrics(analyzed.metrics, plan, calibration, spans=analyzed.spans)
             outside = sorted({item.beat_id for item in classified.findings
@@ -335,6 +342,8 @@ def repair_begin(work_root: Path, *, scene_id: str, run_id: str,
                                    calibration_path=calibration_path,
                                    beat_ids=normalize_beat_ids(plan, raw_ids),
                                    instruction=instruction or "")
+    if "FixedDialogueMismatch" in required:
+        raise BridgeError("JOB_CONFLICT", "確定台詞の原文と順番を直すか、該当 Beat を contract_fix で指定してください")
     if intent == "length":
         return _begin_length(root, dest, request, model=model, authorization=authorization,
                              plan=plan, analyzed=analyzed, required=required, source=source,
@@ -1290,7 +1299,8 @@ def _summary_text(root, dest, request, state, refined: dict[str, str] | None = N
                                       "\n".join(refined.get(b.id, "") for b in plan.beats))
         lines.extend(["", "## 清書で消えた・書き換わった文"])
         lines.extend(f"- {item}" for item in trimmed.removed_sentences or ("なし",))
-    report = repeat_report([joined_before], ["\n".join(current.get(b.id, "") for b in plan.beats)])
+    report = repeat_report([joined_before], ["\n".join(current.get(b.id, "") for b in plan.beats)],
+                           allowed=state.session.allowed_repeats)
     lines.extend(["", "## 場面内で3回以上に増えた語句（10字）"])
     if report:
         for phrase, count_before, count_after in report:

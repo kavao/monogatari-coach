@@ -10,7 +10,7 @@
    - リポジトリに同梱する**雛形**の一覧。初回はここを **`_how_to/skills/<名前>/` にコピー**してから編集する（正本と副本の扱いは **`.rulesync/rules/concepts.md`**「正本と副本」）。
    - 既にコピー済みの**作業用**一覧は **`_how_to/skills/_index.md`** を正とする（雛形にないスキルが列挙されることもある）。
 1. novelcore.md
-   - 一般的な小説の文法。述語の無い一言のセリフは二文に開く（述語のある一文・相づち・名前呼びなどを除く）。会話が少ない場面の本文化は `episode/general/episode_sparse_dialogue.md`（既定では読まない）
+   - 一般的な小説の文法。短句でも答えが届けば残す。会話が少ない場面の本文化は `episode/general/episode_sparse_dialogue.md`（既定では読まない）
 1.5. ethos.md
    - 倫理的な決断、規範の差、忠義と恩義、共同体と個人の衝突を設計するときに選ぶ。既定では読まない。
 1.6. [`tropes/`](tropes/README.md)（物語の型とあるある。人物・設定）
@@ -49,7 +49,7 @@
 4. （旧 epsode_common.md は episode/common/ へ移動）
 5. rewrite.md, word_change.md
    - 文章校正の時に使う
-   - 述語の無い一言セリフを既にある意味の範囲で二文に開くのは清書。新しい往復は加筆（`novelcore.md` 会話）
+   - 短句に欠けた既知の条件を同じ発話で補うのは清書。新しい往復は加筆（`novelcore.md` 会話）
    - 清書稿は `_novel_text_backup/` に旧版を退避したうえで `_novel_text/` を直接更新する
    - 旧版は `_novel_text_backup/` に **`<元ファイル名>_vNNN.md`** 形式で退避する
    - 清書稿の保存先・バックアップ・`_novel_text` への反映はスキル **novel-refinement-output**（`.rulesync/skills/novel-refinement-output/SKILL.md`）と **`.rulesync/rules/overview.md` §2.5** を参照

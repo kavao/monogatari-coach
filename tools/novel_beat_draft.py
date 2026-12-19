@@ -49,7 +49,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import prose_signals as ps  # noqa: E402
 from novel_glossary import first_chapter_in  # noqa: E402
 from novel_punctuation_metrics import measure_text  # noqa: E402
-from showing_policy import writer_policy  # noqa: E402
+from fixed_dialogue import preserves_dialogue, writer_note
+from showing_policy import SHORTFALL_GUIDANCE, writer_policy  # noqa: E402
 from writer_profiles import UNSPECIFIED_IDS, WriterProfile, WriterProfileError, get_profile  # noqa: E402
 from writing_bridge.context_build import (  # noqa: E402
     INSTRUCTION_NOT_PROSE,
@@ -197,9 +198,12 @@ def build_materials(work: Path, scene_id: str, forbidden: list[str], leaves: lis
         design_parts.append(chapter_section)
     policy_section = section(_read(work / "config.md"), "執筆方針", 2)
     before = [policy_section]
-    showing = [line for line in writer_policy(_read(work / "_meta.md")) if line not in policy_section]
+    policy = writer_policy(_read(work / "_meta.md"))
+    showing = [line for line in policy if line not in policy_section]
     if showing:
         before.append("# 見せ方（作品の約束）\n\n" + INSTRUCTION_NOT_PROSE + "\n\n" + "\n".join(f"- {line}" for line in showing))
+    if policy:
+        before.append(SHORTFALL_GUIDANCE)
     if design_parts:
         before.append(f"# 小説設計書（第{chapter}章に要る部分）\n\n" + "\n\n".join(design_parts))
     after = [world_reduced(_read(work / "world.md"), chapter)]
@@ -241,7 +245,7 @@ def first_beats(beats: list[dict[str, Any]], names: list[str]) -> dict[str, int]
 
 _REQUEST_MARK = "\n---\n\n# 依頼\n\n"
 _BUDGET_LINE_RE = re.compile(
-    r"^(会話の往復数: .+|感覚描写: 少なくとも \d+ 箇所|内面描写: 少なくとも \d+ 箇所)\n",
+    r"^(会話の(?:往復数|発話行数): .+|感覚描写: 少なくとも \d+ 箇所|内面描写: 少なくとも \d+ 箇所)\n",
     re.M,
 )
 _CRAFT_BLOCK_RE = re.compile(r"^技法の使い方:\n(?:- .+\n)*\n?", re.M)
@@ -307,11 +311,13 @@ def beat_prompt(
     extras: list[str] = []
     turns = _range_ja(beat.get("dialogue_turns"))
     if turns:
-        extras.append(f"会話の往復数: {turns}")
+        extras.append(f"会話の発話行数: {turns}")
     if beat.get("sensory") is not None:
         extras.append(f"感覚描写: 少なくとも {beat['sensory']} 箇所")
     if beat.get("interiority") is not None:
         extras.append(f"内面描写: 少なくとも {beat['interiority']} 箇所")
+    if beat.get("fixed_dialogue"):
+        extras.append(writer_note(beat["fixed_dialogue"]))
     extra_block = ("\n".join(extras) + "\n\n") if extras else ""
     notes_block = ""
     # ジャンルの芯は、この Beat の core に合う行だけを技法の使い方へ足す（再開の照合は技法の塊ごとに行う）
@@ -370,6 +376,11 @@ DIALOGUE_INDENT_RE = re.compile(r"^[　 ]+(?=[「『])")
 REASON_KEYS = ("overlaps", "redescribed", "lookahead", "forbidden", "repeats")
 
 
+def _copy_hits(text: str, prior: str, allowed: tuple[str, ...]) -> list[str]:
+    # 登録語を含むだけの長い写しは除外しない。
+    return [hit for hit in ps.overlaps(text, prior) if hit not in allowed]
+
+
 def cut_copies(
     text: str,
     prior: str,
@@ -379,6 +390,7 @@ def cut_copies(
     later: str = "",
     current: str = "",
     terms: list[str] | None = None,
+    allowed: tuple[str, ...] = (),
 ) -> tuple[str, list[dict[str, str]]]:
     """全落ちの候補から、その文（台詞は一続きの「」）だけで外れの理由に当たるものを削る。
 
@@ -396,11 +408,11 @@ def cut_copies(
         for unit in UNIT_RE.findall(para.strip("　 ")):
             if not unit.strip():
                 continue
-            ov = ps.overlaps(unit, prior)
+            ov = _copy_hits(unit, prior, allowed)
             rd = ps.redescribed(unit, introduced, appearance)
             la = ps.lookahead(unit, later, current, prior) if later else []
             fb = ps.forbidden_hits(unit, terms or [])
-            rp = ps.repeated_lines(unit, said) if unit.startswith("「") else []
+            rp = [line for line in ps.repeated_lines(unit, said) if line not in allowed] if unit.startswith("「") else []
             if ov:
                 reason = "前の本文と一致:" + ov[0]
             elif rd:
@@ -495,7 +507,7 @@ def resolve_writer(request: dict[str, Any], *, relay: bool = False) -> tuple[Wri
 
 
 def density_check(context: dict[str, Any], beats: list[dict[str, Any]], rows: list[dict[str, Any]]) -> dict[str, Any]:
-    """指示目標（余地込みの目標）に対する不足率。10%以上は Deepen ではなく、出来事を足す設計追加へ回す（D21）。
+    """指示目標に対する不足率。10%以上で案内し、設計追加の要否は清書後の許容帯で判断する。
 
     writing_bridge の自動修復は床と比べるだけなので、ここで指示目標と Beat ごとの不足も見る（計画 §24.6）。
     知らせるだけで、設計も本文も変えない。
@@ -545,6 +557,11 @@ def draft(
     """relay=True のときは書き手を呼ばない。足りない候補があれば、その Beat のプロンプトを書いて
     RELAY_WAIT（終了コード3）で止まる。人が候補ファイルを置いてから同じ呼び出しをすれば、続きから進む。"""
     run, request, context = load_run(work, scene_id, run_id)
+    from metron.contract import load_scene_contract
+    from writing_bridge.paths import metron_scene_dir
+    contract = metron_scene_dir(work, scene_id) / "contract.yaml"
+    repeats = load_scene_contract(contract).scene.allowed_repeats if contract.is_file() else []
+    scene_allowed = tuple(token for item in repeats if (token := re.sub(r"\s", "", item).strip("「」")))
     profile, default_writer = resolve_writer(request, relay=relay) if writer is None else (None, writer)
     writer = writer or default_writer
     out_dir = run / OUT_DIR
@@ -591,6 +608,8 @@ def draft(
         # 先取りの比べ先: 後の Beat の intent（設計の同じ項を分けた Beat でも、残りの出来事を先に書かせない）
         later = "".join(str(b.get("intent", "")) for b in beats[i + 1 :])
         current = str(beat["intent"])
+        fixed = beat.get("fixed_dialogue", [])
+        allowed = scene_allowed + tuple(re.sub(r"\s", "", line) for line in fixed)
         prompt_path = out_dir / f"beat{i + 1}.prompt.md"
         saved = [out_dir / f"beat{i + 1}.c{c + 1}.md" for c in range(candidates)]
         saved_prompt = prompt_path.read_text(encoding="utf-8") if prompt_path.exists() else None
@@ -641,25 +660,30 @@ def draft(
                 finish = result.get("finish_reason")
             truncated = finish == "length"  # 生成打切り。削っても直らないので選ばない（GenerationTruncated と同じ扱い）
             body = clean(text)
-            ov = ps.overlaps(body, prior) if pieces else []
+            ov = _copy_hits(body, prior, allowed) if pieces else []
             rd = ps.redescribed(body, introduced, appearance)
             la = ps.lookahead(body, later, current, prior) if later else []
             fb = ps.forbidden_hits(body, terms)
-            rp = ps.repeated_lines(body, prior)
+            rp = [line for line in ps.repeated_lines(body, prior) if line not in allowed]
+            mismatch = not preserves_dialogue(body, fixed)
             rows.append({"candidate": path.name, "text": body, "reused": reused, "overlaps": ov, "redescribed": rd,
                          "lookahead": la, "forbidden": fb, "repeats": rp, "truncated": truncated,
-                         "rejected": bool(truncated or ov or rd or la or fb or rp),
+                         "rejected": bool(truncated or mismatch or ov or rd or la or fb or rp),
+                         "fixed_dialogue_mismatch": mismatch,
                          **score(body, hint, phrases)})
         if all(r["truncated"] for r in rows):
             raise BeatDraftError(
                 f"GENERATION_TRUNCATED: Beat {i + 1}/{len(beats)} {beat['id']} の候補がすべて生成打切り"
                 f"（finish_reason=length）。--max-tokens を上げ、この Beat の候補を退避してから再実行する", code=1)
-        best, fallback = choose(rows)
+        eligible = [row for row in rows if not row["truncated"] and not row["fixed_dialogue_mismatch"]]
+        if not eligible:
+            raise BeatDraftError(f"FIXED_DIALOGUE: Beat {beat['id']} の候補に指定した台詞が揃っていない", code=1)
+        best, fallback = choose(eligible)
         text, removed = best["text"], []
         if fallback:
             cut_text, removed = cut_copies(best["text"], prior if pieces else "", introduced, appearance,
-                                           later=later, current=current, terms=terms)
-            if cut_text.strip():
+                                           later=later, current=current, terms=terms, allowed=allowed)
+            if cut_text.strip() and preserves_dialogue(cut_text, fixed):
                 text = cut_text
             else:  # 全部が写しだった。空の Beat にはせず、そのまま採って記録に残す
                 removed = [dict(r, kept=True) for r in removed]
@@ -772,12 +796,12 @@ def main(argv: list[str] | None = None) -> int:
     print(f"選択の記録: {final.parent / 'selection.json'}")
     if short["scene_short"] or short["beats_short"]:
         beats = "、".join(f"{b['beat']} {b['chars']}/{b['floor']}" for b in short["beats_short"]) or "なし"
-        print(f"床まで: 場面 {short['scene_chars']}/{short['scene_floor']} 字（不足 {short['scene_short']}）・床に届かない Beat: {beats}")
+        print(f"床まで: 場面 {short['scene_chars']}/{short['scene_floor']} 字（不足 {short['scene_short']}）・配分の目安に届かない Beat: {beats}")
         print("  分量は清書で判定する（清書待ち）。言い換えで埋めない")
     density = selection["design_density"]
     if density["over_limit"] or density["beats_over_limit"]:
         beats = "、".join(f"{b['beat']} {b['chars']}/{b['target']}（{b['shortage']:.0%}）" for b in density["beats_over_limit"]) or "なし"
-        print(f"DESIGN_DENSITY: 指示目標 {density['scene_target']} 字に対して場面は {density['scene_shortage']:.0%} 不足"
+        print(f"DESIGN_DENSITY: 指示目標（助言） {density['scene_target']} 字に対して場面は {density['scene_shortage']:.0%} 不足"
               f"（清書で判定）。{density['limit']:.0%} 以上足りない Beat: {beats}")
         print(f"  清書のあとも許容帯の外なら、子エピソードを足す案を作者へ出す（{SUB_EPISODE_LEAF}、{LENGTH_OPS} §4.7）")
     print("次: uv run python tools/writing_bridge_cli.py receive "

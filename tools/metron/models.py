@@ -122,6 +122,7 @@ class Beat(StrictModel):
     id: str = Field(pattern=_BEAT_ID_PATTERN)
     type: Literal["action", "dialogue", "discovery", "hook", "transition"]
     intent: str = Field(min_length=1)
+    fixed_dialogue: list[str] = Field(default_factory=list)
     weight: Literal["light", "normal", "heavy"] = "normal"
     isolated: bool = False
     expandable: bool = True
@@ -129,6 +130,15 @@ class Beat(StrictModel):
     # ジャンルの芯（genre 葉の「起草での芯」）のうち、この Beat で使う項の名前。
     # None（欄なし）は全部の行、[] は芯を使わない（「芯の使い方」「避けること」だけ）。
     core: list[str] | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def validate_fixed_dialogue(cls, data):
+        if isinstance(data, dict) and isinstance(data.get("fixed_dialogue"), (list, tuple)):
+            for line in data["fixed_dialogue"]:
+                if not isinstance(line, str) or not line or line != line.strip() or any(c in line for c in "「」\r\n"):
+                    raise ValueError("fixed_dialogue は外側の鍵括弧・前後の空白を除き、一発話ずつ指定する")
+        return data
 
     @model_validator(mode="after")
     def validate_core(self) -> "Beat":

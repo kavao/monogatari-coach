@@ -208,6 +208,7 @@ def test_build_materials_skips_showing_translation_already_in_policy(tmp_path: P
     bg = nbd.build_materials(work, "ch01-001", ["禁止"], []).background(set())
     assert bg.count("相手の変化に気づいた反応までは書く") == 1
     assert "見せ方（作品の約束）" not in bg
+    assert "足せなければ清書待ち" in bg
 
 
 def test_leaf_block_is_marked_as_instruction_not_prose(tmp_path: Path) -> None:
@@ -286,6 +287,17 @@ def test_cut_copies_removes_only_self_contained_copies() -> None:
     assert "濾し" not in cut and "直しただけ" not in cut and "編み込んだ" not in cut
     assert [r["reason"].split(":")[0] for r in removed] == ["前の本文と一致", "前の本文と一致", "外見の描き直し"]
     assert cut.startswith("　ノラは桶を")
+
+
+def test_allowed_dialogue_is_protected_but_not_unrelated_copies_or_forbidden_terms():
+    phrase = "明日の朝もここで待っています"
+    line = f"「{phrase}」"
+    copy = "父は赤い郵便受けのふたを持ち上げた。"
+    prior = line * 3 + copy
+    cut, removed = nbd.cut_copies(line + copy, prior, set(), {}, allowed=(phrase, "郵便受け"))
+    assert cut == line and len(removed) == 1
+    cut, removed = nbd.cut_copies(line, prior, set(), {}, allowed=(phrase,), terms=["明日の朝"])
+    assert not cut and removed
 
 
 def test_lookahead_flags_only_later_events() -> None:
@@ -442,7 +454,8 @@ def test_cli_reports_design_density(tmp_path: Path, monkeypatch, capsys) -> None
     code = nbd.main(["run", str(work), "--scene-id", "ch01-001", "--run-id", "run-0001"])
     out = capsys.readouterr().out
     assert code == 0
-    assert "DESIGN_DENSITY" in out and "子エピソード" in out
+    assert "配分の目安" in out and "床に届かない Beat" not in out
+    assert "DESIGN_DENSITY: 指示目標（助言）" in out and "子エピソード" in out
     assert "（清書で判定）" in out and "Deepen で埋めるのは" not in out
     assert "清書のあとも許容帯の外なら、子エピソードを足す案を作者へ出す" in out
     assert (nbd.ROOT / nbd.SUB_EPISODE_LEAF).is_file() and (nbd.ROOT / nbd.LENGTH_OPS).is_file()
@@ -488,7 +501,7 @@ def test_prompt_carries_budget_and_craft_notes(tmp_path: Path) -> None:
     writer = FakeWriter(["　悠希は目を開けた。"] * 3)
     nbd.draft(work, "ch01-001", "run-0001", writer=writer, log=lambda _: None)
     prompt = writer.prompts[0]
-    assert "会話の往復数: 1〜4" in prompt
+    assert "会話の発話行数: 1〜4" in prompt
     assert "感覚描写: 少なくとも 4 箇所" in prompt
     assert "内面描写: 少なくとも 1 箇所" in prompt
     assert "技法の使い方:" in prompt
@@ -642,7 +655,7 @@ def test_resume_keeps_old_prompt_when_only_budget_lines_added(tmp_path: Path) ->
     writer = FakeWriter(["　悠希は水を二本の桶に分けた。"] * 3 + ["　ノラが桶を貸した。"] * 3)
     final = nbd.draft(work, "ch01-001", "run-0001", writer=writer, log=lambda _: None)
     prompt = (run / nbd.OUT_DIR / "beat1.prompt.md").read_text(encoding="utf-8")
-    assert "会話の往復数" not in prompt
+    assert "会話の発話行数" not in prompt
     assert "ノラが桶を貸した。" in final.read_text(encoding="utf-8")
 
 

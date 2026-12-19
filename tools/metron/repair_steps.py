@@ -12,6 +12,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from fixed_dialogue import preserves_dialogue
 from .calibrate import ModelCalibration
 from .classify import require_calibration
 from .models import BeatPlan, MetricsDocument, SpansDocument
@@ -238,6 +239,10 @@ def submit_result(state: RepairSession, *, job_id: str, model: str,
             rejection = "candidate changed Beat markers"
     if job.operation == "regenerate" and not parse_markers(candidate).clean_text.strip():
         rejection = "candidate is empty"
+    if not rejection and not error and job.operation not in {"seam", "condense"}:
+        beat = next(item for item in state.beat_plan.beats if item.id == beat_id)
+        if not preserves_dialogue(strip_generation_markers(candidate), beat.fixed_dialogue):
+            rejection = "FixedDialogueMismatch"
     if not rejection and not error:
         if job.operation == "deepen":
             others = tuple(text for key, text in state.working_texts.items() if key != beat_id)
@@ -302,6 +307,9 @@ def _condense_rejection(state: RepairSession, job: RepairJob, candidate: str) ->
         return check.reason
     texts = dict(state.working_texts)
     texts[episode.beat_id] = splice(text, episode, candidate)
+    beat = next(item for item in state.beat_plan.beats if item.id == episode.beat_id)
+    if not preserves_dialogue(texts[beat.id], beat.fixed_dialogue):
+        return "FixedDialogueMismatch"
     target = state.length.effective_target()
     bounds = resolve_bounds(target, state.beat_plan)
     if measured_chars(target, state.beat_plan, texts) < bounds.effective_lower:

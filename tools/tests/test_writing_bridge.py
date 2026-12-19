@@ -1201,7 +1201,8 @@ def test_prepare_context_shows_advisory_targets(tmp_path: Path) -> None:
     assert pack["interiority"] == 0
     assert by_id["say_goodbye"]["dialogue_turns"] == [1, 2]
     assert "助言" in md
-    assert "下限40" in md
+    assert "配分の目安40字" in md and "下限40" not in md
+    assert "場面全体の床" in md and "欠落判定" in md
     assert "目標56（助言）" in md
     assert "感覚1" in md
     assert "内面0" in md
@@ -1233,6 +1234,7 @@ def test_prepare_context_carries_showing_policy_without_axis_ids(tmp_path: Path)
     assert context.showing_policy == ["内心の独白は短く、手の動きで見せる。読者は兄の目で駅を見る"]
     assert "見せ方（作品の約束" in md and "手の動きで見せる" in md
     assert "外の動作・物・相手の反応で書く" in md
+    assert "足せなければ清書待ち" in md
     for token in ("INTERIORITY", "POV_DISTANCE", "relation_slice_style", "見せ方軸"):
         assert token not in md, token
 

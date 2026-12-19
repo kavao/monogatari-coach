@@ -137,7 +137,7 @@ def _refuse_unmarked_candidate(root: Path, request: "RequestDocument", candidate
     )
 
 
-_UNCALIBRATED_NOTE = "V1 classify skipped; only Beat mapping and truncation checked at publish"
+_UNCALIBRATED_NOTE = "V1 classify skipped; Beat mapping, truncation and fixed dialogue checked at publish"
 
 
 def work_root_of(path: Path) -> Path:
@@ -176,6 +176,39 @@ def allocate_request_id(work_root: Path) -> str:
             if suffix.isdigit():
                 numbers.append(int(suffix))
     return f"WRQ-{next_index(numbers):04d}"
+
+
+def _fixed_dialogue_warning(root: Path, scene_id: str) -> str:
+    """章の全場面を合算する。未設計の後続場面もあり得るので案内だけにする。"""
+    from collections import Counter
+    import yaml
+    from story_reflection_op import chapter_fixed_dialogue
+    from work_paths import iter_unit_ids
+
+    match = re.fullmatch(r"ch(\d+)-\d+", scene_id)
+    design = root / "design_specification.md"
+    if not match or not design.is_file():
+        return ""
+    chapter = int(match[1])
+    try:
+        expected = Counter(chapter_fixed_dialogue(design.read_text(encoding="utf-8"), chapter))
+        if not expected:
+            return ""
+        for name in iter_unit_ids(root, "metron"):
+            sibling = re.fullmatch(r"ch(\d+)-\d+", name)
+            if not sibling or int(sibling[1]) != chapter:
+                continue
+            path = metron_scene_dir(root, name) / "beats.yaml"
+            if path.is_file():
+                for beat in load_beat_plan(path).beats:
+                    expected.subtract(beat.fixed_dialogue)
+    except (OSError, ValueError, yaml.YAMLError, BridgeError):
+        return f"\n警告　第{chapter}章の確定台詞を全場面と照合できませんでした。"
+    missing = sum(count for count in expected.values() if count > 0)
+    if not missing:
+        return ""
+    return (f"\n警告　第{chapter}章の確定台詞が{missing}件、Beat の fixed_dialogue に未登録です。"
+            "未作成の場面に含まれる場合を除き、割り当てを確認してください。")
 
 
 def prepare(
@@ -363,6 +396,7 @@ def _prepare_locked(
                 )
             )
     metron_dir = metron_scene_dir(root, scene_id) if flags.metron is InspectionFlag.ON else None
+    warning = _fixed_dialogue_warning(root, scene_id) if metron_dir else ""
     extra = _input_rel_paths(root, request)
     dest = run_dir(root, scene_id, run_id)
     if dry_run:
@@ -376,7 +410,7 @@ def _prepare_locked(
             metron_root=metron_dir,
             extra_hashes=extra,
         )
-        return 0, f"would prepare: {dest}"
+        return 0, f"would prepare: {dest}{warning}"
 
     dest.mkdir(parents=True, exist_ok=True)
     write_model(dest / "request.yaml", request)
@@ -405,7 +439,7 @@ def _prepare_locked(
             request_id=request_id,
         ),
     )
-    return 0, f"prepared: {dest}"
+    return 0, f"prepared: {dest}{warning}"
 
 
 def _prepare_status_block(
@@ -583,54 +617,6 @@ def receive(
         ),
     )
     return 0, f"received: {stored}"
-
-
-def _prior_terminal_repair(root, dest, request, inspect_path, repo_root) -> bool:
-    """直前の同一版の末尾修復だけ、次手の案内に引き継ぐ。"""
-    from .repair import (
-        _canonical_hashes, _guard, _hashes, _terminal_export_done, read_state,
-    )
-    from metron.classify import classify_metrics
-    from metron.models import Failure
-
-    try:
-        number = int(request.run_id.removeprefix("run-"))
-    except ValueError:
-        return False
-    if number < 2:
-        return False
-    previous = dest.parent / f"run-{number - 1:04d}"
-    state_path = previous / "repair_state.json"
-    if not state_path.is_file():
-        return False
-    try:
-        state = read_state(state_path)
-        if (state.intent != "auto" or state.status not in {"completed", "escalated"}
-                or not state.export_tracking or state.output_hash != raw_sha256(inspect_path)
-                or not _terminal_export_done(previous, state)):
-            return False
-        old_request = load_model(previous / "request.yaml", RequestDocument)
-        if (old_request.target.text_path != request.target.text_path
-                or old_request.target.base_raw_sha256 != request.target.base_raw_sha256
-                or old_request.target.base_exists != request.target.base_exists
-                or old_request.target.selector != request.target.selector
-                or old_request.model != request.model or old_request.flags != request.flags):
-            return False
-        classified = classify_metrics(
-            state.session.metrics, state.session.beat_plan, state.session.calibration,
-            spans=state.session.spans,
-        )
-        if not any(item.failure == Failure.ENDING_RUSH and item.auto_repair
-                   for item in classified.findings):
-            return False
-        last_beat = state.session.beat_plan.beats[-1].id
-        if not any(item.job.operation == "regenerate" and item.job.beat_id == last_beat
-                   for item in state.session.history):
-            return False
-        _guard(root, previous, old_request, state, repo_root)
-        return _canonical_hashes(_hashes(root, request)) == _canonical_hashes(state.input_hashes)
-    except (BridgeError, OSError, ValueError):
-        return False
 
 
 @locked_scene
@@ -811,18 +797,6 @@ def inspect(
             report.findings.append(
                 ReportFinding(code=code or "REPAIR_NOTE", note=detail or note)
             )
-    guidance_findings = report.findings
-    if (not repair_active and not repair_tried and floor_met is False
-            and request.permissions.publish
-            and _prior_terminal_repair(root, dest, request, inspect_path, repo_root)):
-        report.findings = [
-            item.model_copy(update={
-                "auto_repair": False,
-                "note": item.note + " (直前の同一版で修復済み)",
-            }) if item.code == "EndingRush" and item.auto_repair else item
-            for item in report.findings
-        ]
-        guidance_findings = report.findings
     blocking = [
         item
         for item in errors
@@ -831,7 +805,7 @@ def inspect(
     ]
     report.next_action = next_action_for(
         floor_met=floor_met,
-        findings=guidance_findings,
+        findings=report.findings,
         text_state=report.text_state,
         blocking=bool(blocking),
         repair_active=repair_active,
@@ -972,13 +946,18 @@ def _inspect_metron(
         path = metron / name
         refs.metron[key] = ArtifactRef(path=_rel(root, path), raw_sha256=raw_sha256(path))
     write_model(refs_path, refs, json_format=True)
+    from fixed_dialogue import fixed_dialogue_mismatches
     from .repair import required_repair_reasons
     clean_text = (metron / f"draft.{edition:03d}.md").read_text(encoding="utf-8")
     # 校正なしで決まる必須（Beat の対応の崩れと打ち切り）。打ち切りは校正済みなら分類の指摘に出るので、
     # そちらでは重ねない。
     precheck = required_repair_reasons(metrics, beats, None, clean_text, spans)
     mapping_notes = [ReportFinding(code=reason, note="Beat mapping requires repair")
-                     for reason in precheck if reason != "GenerationTruncated"]
+                     for reason in precheck if reason not in {"GenerationTruncated", "FixedDialogueMismatch"}]
+    if "FixedDialogueMismatch" in precheck:
+        ids = fixed_dialogue_mismatches(beats, clean_text, spans)
+        mapping_notes.append(ReportFinding(code="FixedDialogueMismatch",
+                                           note="確定台詞の原文と順番を確認する Beat: " + ", ".join(ids)))
     marked_text = marked.read_text(encoding="utf-8")
     if "coverage" in precheck and not _BEAT_MARK.search(marked_text):
         # 計画 §14 案 B: 受け取りで止める前の古い run に、印の無い稿が残っている場合の手がかり。

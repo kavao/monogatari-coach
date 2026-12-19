@@ -546,7 +546,7 @@ def _check_metron_before_publish(
             # 校正済みのはずのモデルで設定が読めないときは、弱い検査に落とさず止める。
             raise BridgeError("CONFIG_ERROR", f"cannot load METRON calibration: {error}") from error
     reasons = required_repair_reasons(metrics, plan, calibration, clean, spans)
-    warning = ("MODEL_UNCALIBRATED: coverage・span_order・unmapped・打ち切りのみ確認"
+    warning = ("MODEL_UNCALIBRATED: 対応範囲・打ち切り・指定された確定台詞を確認"
                if calibration is None else "")
     if reasons:
         raise BridgeError("JOB_CONFLICT", "METRON required findings: " + ", ".join(reasons)

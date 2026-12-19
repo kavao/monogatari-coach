@@ -211,7 +211,8 @@ def extract_design_notes(design_text: str, chapter: int) -> list[str]:
     """欠如の動詞を含む括弧（執筆注）だけを取る。項数と Beat 数は見ない。"""
     block = extract_chapter_block(design_text, chapter)
     notes: list[str] = []
-    for match in DESIGN_PAREN_RE.finditer(block):
+    from fixed_dialogue import MARKER
+    for match in DESIGN_PAREN_RE.finditer(MARKER.sub("", block)):
         inner = (match.group(1) or match.group(2) or "").strip()
         if not inner or not find_absence_hits(inner):
             continue

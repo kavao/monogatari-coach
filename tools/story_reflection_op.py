@@ -1008,6 +1008,45 @@ def chapter_text_relpaths(paths: NovelPaths, chapter: int) -> list[str]:
     return [rel for _, rel in sorted(found)]
 
 
+def fixed_dialogue_by_chapter(design: str) -> dict[int, list[str]]:
+    """章・項の見出しの内側だけを対象にし、発話順と重複を保つ。"""
+    from fixed_dialogue import MARKER
+
+    result: dict[int, list[str]] = {}
+    chapter = None
+    level = 0
+    for line in design.splitlines():
+        heading = SECTION_ANCHOR_RE.match(line) or CHAPTER_ANCHOR_RE.match(line)
+        if heading:
+            chapter = int(heading.group(1))
+            level = len(line) - len(line.lstrip("#"))
+            continue
+        if chapter is None:
+            continue
+        other = re.match(r"^(#{1,6})\s+(.+)", line)
+        if other and len(other[1]) <= level:
+            if len(other[1]) == level and re.match(r"^(確定|予定)(?:$|[ 　（(])", other[2].strip()):
+                continue
+            chapter = None
+            continue
+        if lines := MARKER.findall(line):
+            result.setdefault(chapter, []).extend(lines)
+    return result
+
+
+def chapter_fixed_dialogue(design: str, chapter: int) -> list[str]:
+    return fixed_dialogue_by_chapter(design).get(chapter, [])
+
+
+def check_fixed_dialogue(before: str, after: bytes) -> None:
+    original = fixed_dialogue_by_chapter(before)
+    proposed = fixed_dialogue_by_chapter(after.decode("utf-8-sig"))
+    changed = sorted(ch for ch in original.keys() | proposed.keys() if original.get(ch) != proposed.get(ch))
+    if changed:
+        chapters = "、".join(f"第{ch}章" for ch in changed)
+        raise OpError("FIXED_DIALOGUE", f"未完了（{chapters}の確定台詞の追加・消失・原文または順番の変更）")
+
+
 def cmd_evidence(
     paths: NovelPaths,
     texts: list[str],
@@ -1046,7 +1085,9 @@ def cmd_evidence(
         if rel not in relpaths:
             relpaths.append(rel)
     hashes = file_hashes(paths, relpaths)
-    intended_design_hash = sha256_file(intended_design)
+    intended_data = intended_design.read_bytes()
+    check_fixed_dialogue(design_text, intended_data)
+    intended_design_hash = sha256_bytes(intended_data)
     evidence = {
         "target": labels[0],
         "input_design_sha256": hashes["design"],
@@ -1284,6 +1325,7 @@ def _apply_design_locked(
             row = next_record_base(current, journal, "verified")
             written = write_transition(paths, row)
             return {"ok": True, "current": written, "message": "設計書は変更なし"}
+        check_fixed_dialogue(paths.design.read_text(encoding="utf-8"), intended_data)
         atomic_write_bytes(paths.design, intended_data)
         journal = parse_journal(paths.journal)
         current = load_current(paths.current) or current

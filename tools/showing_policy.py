@@ -28,6 +28,13 @@ _PRESET_RE = re.compile(r"\b[a-z]+(?:_[a-z]+)+\b")
 _UNSET_RE = re.compile(r"^(?:[^:：]{1,8}[:：]\s*)?指定なし")
 
 
+SHORTFALL_GUIDANCE = (
+    "下限に届かない分は、この約束の外の内心・推測で埋めない。"
+    "場面の意味に関わるときだけ、外の動作・物・相手の反応で書く。"
+    "足せなければ清書待ちにする。"
+)
+
+
 def showing_section(meta_text: str) -> list[str]:
     """「見せ方軸」節の本文の行（見出しを除く）。無ければ空。"""
     lines = meta_text.replace("\r\n", "\n").split("\n")

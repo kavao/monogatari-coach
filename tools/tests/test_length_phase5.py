@@ -237,9 +237,21 @@ def test_lint_lists_repeated_phrases_and_measurements(tmp_path, monkeypatch):
     (work / "_novel_text" / "novel_text02.md").write_text(body + "\n", encoding="utf-8")
     result = lint.run_lint(work, profile="padding", strict=True, root=ROOT)
     repeated = [item for item in result["issues"] if item["rule_id"] == "padding_repeated_phrase"]
+    protected = lint.run_lint(work / "_novel_text/novel_text02.md", profile="padding", root=tmp_path,
+                              allowed_repeats=(MOTIF,))
+    assert not any(item["rule_id"] == "padding_repeated_phrase" for item in protected["issues"])
+    assert any(item["rule_id"] == "padding_measurement" for item in protected["issues"])
     assert len(repeated) == 1 and repeated[0]["line"] == 6 and "（3回）" in repeated[0]["matched"]
     assert any(item["rule_id"] == "padding_measurement" for item in result["issues"])
     assert result["ok"]
+
+
+def test_allowed_repeats_are_excluded_from_both_reports():
+    from metron.repetition import repeat_report
+    other = "父は赤い郵便受けのふたを持ち上げた。"
+    text = (MOTIF + other) * 3
+    assert repeat_report([], [text], allowed=(MOTIF,)) == repeat_report([], [other * 3])
+    assert repeated_phrase_lines([(1, text)], allowed=(MOTIF,)) == repeated_phrase_lines([(1, other * 3)])
 
 
 def test_repeated_phrase_lines_report_the_third_line():

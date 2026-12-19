@@ -10,7 +10,8 @@ from chronos.state import format_state_value, is_unknown, resolve_states
 from chronos.store import ChronosStore
 from metron.contract import load_beat_plan, load_scene_contract
 from metron.models import Beat, instruction_target_chars
-from showing_policy import writer_policy
+from fixed_dialogue import writer_note
+from showing_policy import SHORTFALL_GUIDANCE, writer_policy
 
 from .errors import BridgeError
 from .hashes import raw_sha256
@@ -584,6 +585,7 @@ def _beat_context_entry(beat: Beat) -> dict[str, Any]:
         "id": beat.id,
         "type": beat.type,
         "intent": beat.intent,
+        **({"fixed_dialogue": list(beat.fixed_dialogue)} if beat.fixed_dialogue else {}),
         "chars_hint": hint,
         "chars_floor": hint,
         "chars_instruction": instruction_target_chars(hint),
@@ -614,6 +616,7 @@ def render_context_md(context: ContextDocument) -> str:
     ]
     if context.chars_floor is not None:
         lines.append(f"chars_floor: {context.chars_floor}")
+        lines.append("chars_floor は場面全体の床。Beat ごとの配分未達は清書用に記録。極端に短い場合は欠落判定あり。")
     lines.append(f"instruction_chars: {context.instruction_chars}")
     if context.instruction_chars is not None:
         lines.append("instruction_chars は助言（検査床ではない）。初稿は指示目標以上を1回で書く。床ちょうどは狙わない。")
@@ -633,7 +636,7 @@ def render_context_md(context: ContextDocument) -> str:
     if context.showing_policy:
         lines.append("見せ方（作品の約束。人物と筋は変えず、内心・推測・評価をどこまで書くかだけを決める）:")
         lines.extend(f"- {line}" for line in context.showing_policy)
-        lines.append("- 下限に届かない分は、この約束の外の内心・推測で埋めない。外の動作・物・相手の反応で書く。")
+        lines.append(f"- {SHORTFALL_GUIDANCE}")
         lines.append("")
     if context.craft_notes:
         lines.append("技法の使い方:")
@@ -652,7 +655,7 @@ def render_context_md(context: ContextDocument) -> str:
         target = beat.get("chars_instruction")
         paragraphs = _range_text(beat["paragraphs"]) if beat.get("paragraphs") else "-"
         dialogue = _range_text(beat["dialogue_turns"]) if beat.get("dialogue_turns") else "-"
-        extras = [f"段落{paragraphs}", f"会話{dialogue}"]
+        extras = [f"段落{paragraphs}", f"発話行数{dialogue}"]
         if beat.get("sensory") is not None:
             extras.append(f"感覚{beat['sensory']}")
         if beat.get("interiority") is not None:
@@ -663,11 +666,13 @@ def render_context_md(context: ContextDocument) -> str:
         extra = " / ".join(extras)
         if target is not None:
             lines.append(
-                f"- beat {beat.get('id')}: {intent} / 下限{floor} / 目標{target}（助言） / {extra}"
+                f"- beat {beat.get('id')}: {intent} / 配分の目安{floor}字 / 目標{target}（助言） / {extra}"
             )
         else:
             tail = f" / {core_text}" if core_text else ""
             lines.append(f"- beat {beat.get('id')}: {intent}{tail}")
+        if beat.get("fixed_dialogue"):
+            lines.append("  " + writer_note(beat["fixed_dialogue"]))
     if context.prose_start_end:
         lines.append("")
         lines.append("prose_start_end は CHRONOS 値ではない。")

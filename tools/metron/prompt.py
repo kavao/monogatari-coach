@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from fixed_dialogue import writer_note
 from novel_char_count import count_chars
 
 from .models import Beat, BeatBudget, PromptBudget, instruction_target_chars
 
 
 def to_prompt_budget(budget: BeatBudget) -> PromptBudget:
-    """構造予算に、分量の床と床以上の指示目標を付けて渡す。"""
+    """構造予算に、字数配分と指示目標を付けて渡す。"""
 
     floor = budget.chars_hint
     return PromptBudget(
@@ -34,7 +35,7 @@ def build_beat_prompt(
     include_new_facts: bool = True,
     intent_only: bool = False,
 ) -> str:
-    """Beatの意図・構造予算・分量下限を含む Writer 向け指示を作る。
+    """Beatの意図・構造予算・字数配分を含む Writer 向け指示を作る。
 
     Deepen は出来事を足さない操作なので ``include_new_facts=False`` で新規事実の指示を出さない。
     """
@@ -46,15 +47,17 @@ def build_beat_prompt(
         f"意図: {beat.intent}",
         f"重要度: {beat.weight}",
         f"本文段落数: {_range_text(budget.paragraphs)}",
-        f"会話の往復数: {_range_text(budget.dialogue_turns)}",
+        f"会話の発話行数: {_range_text(budget.dialogue_turns)}",
         f"感覚描写: 少なくとも {budget.sensory} 箇所",
         f"内面描写: 少なくとも {budget.interiority} 箇所",
-        f"本文下限: {budget.chars_floor}字（検査の床。これ未満は不足）",
-        f"指示目標: {budget.chars_instruction}字（下限以上に書く。控えめで足りなくなるため）",
-        "水増し禁止。計画にない出来事・選択を足さず、既にある出来事の解像度（動作の分解・感覚・心理の迷いと判断・相手の反応・その人物らしい癖）と、感情の変化と身体の変化、会話を、すでに書いた内容の言い換えではなく固有の情報で深めて下限に届ける。",
+        f"配分の目安: {budget.chars_floor}字（未達は清書用に記録。極端に短い場合は欠落判定あり）",
+        f"指示目標: {budget.chars_instruction}字（初稿の助言）",
+        "水増し禁止。計画にない出来事・選択を足さず、既にある出来事の解像度（動作の分解・感覚・心理の迷いと判断・相手の反応・その人物らしい癖）と、感情の変化と身体の変化、会話を、すでに書いた内容の言い換えではなく固有の情報で深める。",
         "Beatの冒頭で状況を再説明せず、直前の文脈から続ける。",
         "指定した出来事と結末を変更しない。",
     ]
+    if beat.fixed_dialogue:
+        lines.append(writer_note(beat.fixed_dialogue))
     if intent_only:
         # 規定量調整の中の欠落の埋め（計画 §16.4）。新しい事実を足さない調整の中なので、新規事実の指示を出さない。
         lines.append("この Beat の意図にある出来事を書く。意図にない事実・出来事は足さない。"

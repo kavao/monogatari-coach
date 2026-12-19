@@ -14,6 +14,8 @@ import math
 import re
 import unicodedata
 
+from fixed_dialogue import preserves_dialogue, writer_note
+
 from novel_char_count import count_chars
 
 from pydantic import Field
@@ -393,6 +395,7 @@ def build_length_deepen_prompt(
         [
             f"Beat {beat.id} の規定量調整（増量）。",
             f"意図: {beat.intent}",
+            *([writer_note(beat.fixed_dialogue)] if beat.fixed_dialogue else []),
             f"この Beat の現在の字数は {current_beat_chars(current_text)}字。",
             f"あと {need_chars}字を目安に足す。{room_chars}字を超えて足さない（許容帯 {bounds.effective_lower}〜{bounds.upper_chars}字）。",
             "使ってよい過去・因果は、次の既出事実リストの範囲に限る:",
@@ -415,6 +418,7 @@ def build_tighten_prompt(beat: Beat, current_text: str, *, reduce_chars: int, mi
     return "\n".join(
         [
             f"Beat {beat.id} の規定量調整（引き締め）。",
+            *([writer_note(beat.fixed_dialogue)] if beat.fixed_dialogue else []),
             f"この Beat の現在の字数は {current_beat_chars(current_text)}字。",
             f"{reduce_chars}字を目安に減らす。{min_chars}字より短くしない。",
             "同義反復・まとめ直し・前置き・迂言と、冗長な修飾だけを削る（意図的な繰り返しは残す）。",
@@ -523,7 +527,9 @@ def length_adjust_impl(
         if not candidate.strip():
             return
         cleaned = strip_generation_markers(candidate)
-        texts[beat.id] = splice(texts[beat.id], episode, cleaned) if episode else cleaned
+        proposed = splice(texts[beat.id], episode, cleaned) if episode else cleaned
+        if preserves_dialogue(proposed, beat.fixed_dialogue):
+            texts[beat.id] = proposed
 
     def pick(order: list[Beat], operation: str) -> Beat | None:
         for beat in order:
@@ -579,7 +585,7 @@ def length_adjust_impl(
         if checkpoint:
             checkpoint(dict(texts))
         candidate = dispatch("regenerate", beat_id, prompt)
-        if candidate.strip():
+        if candidate.strip() and preserves_dialogue(strip_generation_markers(candidate), by_id[beat_id].fixed_dialogue):
             texts[beat_id] = strip_generation_markers(candidate)
         else:
             unrepaired.append(beat_id)
