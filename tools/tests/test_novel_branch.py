@@ -336,6 +336,8 @@ def test_refuses_fork_when_trunk_code_is_duplicated(novels: Path) -> None:
     with pytest.raises(nb.BranchError) as e:
         nb.build_fork_plan(trunk, novels_root=novels, reason="revision")
     assert e.value.code == "AMBIGUOUS_TRUNK"
+    assert "novel_code_allocate" in str(e.value)
+    assert "資料上の別名" in str(e.value)
 
 
 def test_branch_config_rows_follow_novel_id_even_after_blank_line() -> None:

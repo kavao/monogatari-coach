@@ -582,6 +582,24 @@ python tools/novel_punctuation_metrics.py novels/NNN_作品名/_novel_text/novel
 
 ---
 
+### `novel_migration_audit.py` — 旧形式の現行化診断
+
+古い基本設計を今の形へ揃える前に、欠けと要確認を読み取り専用で一覧します。Gate A（`novel_project_check`）の合否には使いません。作品ファイルは変わりません。
+
+全作共通の欄（6ファイル、`CHAPTER_STATUS`、あらすじ、分量目安、状態変化、契約）に加え、`_meta.md` で選んだジャンル葉があるときだけ、その葉の任意欄（例: 治療深度）を要確認にします。選んでいない作品には出しません。
+
+```bash
+# 確認（読み取り専用）— 不足・要確認・情報を表示する
+uv run python tools/novel_migration_audit.py novels/NNN_作品名
+
+# JSON で出す
+uv run python tools/novel_migration_audit.py novels/NNN_作品名 --json
+```
+
+実行後、不足と要確認が一覧になります。直す作業は承認のあとです。手順は [古い形式を今の形にするとき](../workflow/novel-revision-branch.md#古い形式を今の形にするとき) です。
+
+---
+
 ### `novel_project_check.py` — 必須ファイル確認
 
 執筆開始前に、作品フォルダの必須ファイル・ディレクトリが揃っているかを確認します。終了コード 0 で「問題なし」です。**既定で `character.md` の構造 lint（`plan` profile）も実行**されます。

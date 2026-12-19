@@ -124,7 +124,7 @@ _RE_NOVEL_TEXT = re.compile(r"^novel_text(\d+)(?:_(\d+))?\.md$")
 _RE_SCHEDULE_HEADING = re.compile(r"^#{1,6}\s*.*執筆スケジュール")
 _RE_SCHEDULE_LINE = re.compile(r"第(\d+)章[^：:\n]*[：:]\s*(.+?)\s*$")
 _RE_SUBPART_KEYWORD = re.compile(r"(前半|後半|項|分割|_1|_2|_3)")
-_STATUS_NOT_STARTED = ("未着手", "未定", "予定")
+_STATUS_NOT_STARTED = ("未着手", "未定", "予定", "未執筆")
 
 
 def _novel_text_files(work: Path) -> list[Path]:

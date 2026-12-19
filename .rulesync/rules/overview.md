@@ -39,7 +39,8 @@ globs: ["**/*"]
 | あらすじを作る・改善する、章を追加する、章の入りや締めが似ている | `novel-planning`「あらすじの作成・改善」を読む。一章だけの改善案も全章の入り同士・締め同士で比較。章をまたぐ一続きの出来事は除く。意図しない同型が残り、隣章との区切りで解けるなら、重なる章と、どこで切り何を何章へ移せるかを一言添える。限定依頼は指定作業だけ |
 | プロットが平板・先が読めるのでアレンジしたい、展開を変えたい | `novel-plot-arrange`（構造論と流れ破壊の葉を工程正本として読む。黄金律は型を指定されたときだけ。清書では転を足さない） |
 | 原資料を作品形式へ展開する | `source-material-intake`、`novel-code-allocate` |
-| 時期が過ぎた・状況が変わった作品を改訂版として分岐する、比較用に分岐する、元と枝を比べる | `novel-revision-branch`（元は残し `051a_` を兄弟に作る。dry-run で範囲を見せて止まる。Gate B は再実施しない） |
+| 古い形式の作品を今の形にして、基本設計のフォーマットに準拠する | `novel-project-readiness`「既存作の現行化」。見本は実効パス（自己完結の作業葉、無ければ標準）。番号重複は先に `novel-code-allocate`。枝が要るなら `novel-revision-branch`。契約の欠けがあれば本文の前に Gate B を入れるか確認（自動では再実施しない） |
+| 時期が過ぎた・状況が変わった作品を改訂版として分岐する、比較用に分岐する、元と枝を比べる | `novel-revision-branch`（元は残し `051a_` を兄弟に作る。dry-run で範囲を見せて止まる。Gate B は再実施しない。契約が無ければ執筆前に入れるか確認） |
 | 既存の章を「再起草」「出来事を保って演出から書き直す」 | `novel-revision-branch`、`novel-project-readiness`、`novel-text-file-output` の再起草（比較用の枝で旧稿を残す） |
 | 小説本文を書き、追記し、清書する | `novel-project-readiness`、`novel-text-file-output`、必要に応じ `novel-refinement-output` |
 | 本文を「清書して」「冗長を減らして」と頼まれる | 入口で読む。Friendly の「清書して」は `friendly-entry`（評価ループ）。Native と「清書だけ」「冗長を減らして」は `novel-refinement-output`（引き締め清書。会話の自然化が未実施なら先に通す） |

@@ -127,6 +127,7 @@ globs: [".rulesync/**", "tools/**", "docs/**", "_workingspace/**", "rulesync.jso
 - **`not_applicable` はカタログ全未選択ではない。** プロファイル・ジャンル上の必須候補の見送りと、経路・プロファイル・ジャンルから外れるグループだけを理由付きで書く。
 - `required_missing` は `_meta.md` の status ではない。selected の実在チェックから導く検査結果である。
 - 手順の正本はスキル **`novel-planning`**。横断の厚さ・命名は `workflow-specification.md` の関連仕様を参照する。
+- 旧形式の現行化は番号・枝・書式を混ぜない。手順は `novel-project-readiness`。
 
 ## goal モード
 

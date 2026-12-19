@@ -3,6 +3,7 @@ name: novel-project-readiness
 description: >-
   執筆開始前に、作品フォルダの必須資料（proposal 等）・必須ディレクトリ
   （_novel_text, _reader）・config とフォルダ名の整合を tools/novel_project_check.py で検証する。
+  古い形式の既存作・改訂枝を現行の基本設計へ揃えるときは「既存作の現行化」を使う。
 targets: ["*"]
 ---
 
@@ -63,6 +64,40 @@ python tools/novel_project_check.py novels/NNN_作品タイトル --no-character
 ## 比較枝で再起草する前に
 
 元と枝、対象章、旧稿の版を確かめ、枝で基本チェックと `--check-inspection-layers` を行う。分岐は `novel-revision-branch` に従う。元の機械記録は写らない。CHRONOS ON なら分岐前に `--include chronos` の要否を確認し、必要な範囲を dry-run に含める。既存の時系列が必要な枝を空の初期化で済ませない。写した本文が未計測なら先に後追い計測する。元と枝の同じ章番号を取り違えず、比較のために Gate B をやり直さない。
+
+## 既存作の現行化
+
+古い形式の作品を今の基本設計へ揃える作業。番号の振り直し・改訂枝・書式＋契約は別作業であり、混ぜない。168b などの個別作品は見本にしない。標準に無い欄は不足のまま残し、他作品から埋めない。
+
+見本の実効パスは、自己完結した `_how_to/` の葉があればそれ、無いか調整メモなら `_how_to.example/`（Gate B の `effective_path` と同じ。公式ルールの根拠は `_how_to.example/`）。
+
+診断は `uv run python tools/novel_migration_audit.py novels/<作品>`（読み取り専用。Gate A に混ぜない）。一覧を見せて止まる。
+
+0. 作業の前に `uv run python tools/novel_work_migrate.py novels/<作品> --advise edit` に従う。機械の記録は `novel_work_migrate.py --dry-run`、`_meta.md` の形は `novel_meta_check.py migrate --dry-run`。承認後に移す。手で `_meta.md` を一から書かない。
+1. 作業を分ける。番号が重複していれば先に `novel-code-allocate`。枝が要るなら `novel-revision-branch`（dry-run で止まり、Gate B は再実施しない）。比較用の枝にだけ契約を入れると、元との比較条件が変わる。確認時にその旨を伝える。
+2. 下の表で欠けを不足一覧として見せて止まる。承認を得る。承認後、更新するファイルを `_novel_text_backup/<元ファイル名>_vNNN.md` へ退避してから揃える（`_meta.md` は `novel_meta_check.py migrate` の `_meta_vNNN.md`）。プロットの見直しは範囲外。
+3. 契約の欠けは `selected` だけではない。見せ方軸（§3.7）または表現ミックス（§3.8）が無ければ欠け。欠けがあれば本文の前に Gate B を入れるかを確認する。確認せずに書かない。入れると決まったら `novel-planning` の Gate B（B4.5 を含む。ミックス衝突は custom、調整メモ葉は `working_path` に書かない）。断ったら `_meta.md` §3.5 に `- **現行化**: 契約見送り（YYYY-MM-DD）` を残す（太字・行頭記号の有無は問わない）。見送りがある作品では同じ確認を繰り返さない。
+4. Gate B を入れなかったときだけ、設定監査（design）をするか確認する。入れたときは B4.5 済みなので重ねない。本文がある作品では指摘を返し、資料を黙って直さない。
+5. 執筆はスキル `novel-text-file-output`。
+
+| ファイル | 現行の目印 | 旧形式でありがちな欠け（診断） |
+|---|---|---|
+| `config.md` | 表形式の `\| novel_ID \|`（`novel-code-allocate`）。`CHAPTER_STATUS` は `workflow-specification.md`（行なしは `SYNOPSIS`。既存の行は書き換えない） | **不足** `config_table`: 行形式、`novel_ID` なし、番号とフォルダの不一致。**情報** `config_chapter_status`: `CHAPTER_STATUS` 行なし |
+| `character.md` | `- **ラベル**:`。実効パスの `character.md.example` と `character_checklist.yaml` | **不足** / **要確認** `character_structure`: 表形式、必須ラベル不足 |
+| `_meta.md` | 4部構成。§3.5 selected、§3.7 見せ方軸、§3.8 表現ミックス（実効パスの `meta.md`）。形は `novel_meta_check.py migrate` | **不足** `meta_form`: 旧1部など new でない形。**要確認** `contract_selected` / `contract_showing` / `contract_mix`: selected・見せ方軸・表現ミックスなし。**情報** `contract_declined`: §3.5 の現行化見送り行 |
+| `world.md` | `## 用語`（実効パスの `world_glossary.md`） | **不足** `world_glossary`: 用語節なし。**要確認**: 旧形式用語集、定型句「若妖精少数」（`leftover_phrase`） |
+| `design_specification.md` | 分量目安は `synopsis_presentation.md` の欄名。状態変化は `workflow-specification.md` の `CHAPTER_STATUS` が `SYNOPSIS` のときの欄（診断は設定値を見ないので `OFF` にも要確認が出る）。ジャンル葉の作品資料表は例 `_how_to.example/genre/human_drama.md`（調整メモは使わない。装置名は検査しない） | **要確認** `design_outline` / `design_chapter_fields` / `design_volume` / `design_state` / `design_chapter_dup`: 章構成なし、第N章なし、分量目安・状態変化なし、同じ章見出しの重複。スケジュールは `schedule_*`（未執筆、記載なし、表で読めない） |
+| `proposal.md` | ターゲット層・あらすじは `synopsis_presentation.md`。魅力は `workflow-specification.md` の「作品の3つの魅力」（見出しに「魅力」があれば記載あり） | **要確認** `proposal_target` / `proposal_synopsis` / `proposal_appeal`: ターゲット層・あらすじなし、魅力の見出しなし |
+
+プロファイル任意欄は **要確認** だけ（不足にしない。Gate A に混ぜない）。`_meta.md` の selected にある葉の、欄名として書ける項目だけを見る。契約が無い作品と、ヒューマンドラマだけの旧作には出さない。物語圧・装置 A〜G など欄名でない項目は検査しない。標準側に無い作業用葉の欄は公式の必須にしない。
+
+| selected の葉 | 任意欄（要確認） | 根拠 |
+|---|---|---|
+| `genre/human_drama.md` | 機械で拾える欄名は無い | `_how_to.example/genre/human_drama.md` の作品資料表 |
+| `genre/body_therapy.md`（作業用。標準側に無い） | `config.md`: 治療深度・妊娠。各章: 深度・越え方。手当てする章の推奨: 治療欲・治療器・体位・ZENGI（深度の数値がすべて0の章は対象外。`profile_config` / `profile_chapter` / `profile_chapter_extra`） | 選ばれているときだけ。公式ルールへ昇格しない |
+| `genre/romcom.md` / `genre/akuyaku_reijo.md` ほか | 未対応（指摘なしは「欠けがない」ではない） | 欄名検査は足していない |
+
+スケジュールに本文がある章を「未執筆」「未着手」のまま残さない。`novel_project_check.py --check-story-sync` が WARNING にする。診断の id は `tools/novel_migration_audit.py`。
 
 ## 不足時の典型対処
 

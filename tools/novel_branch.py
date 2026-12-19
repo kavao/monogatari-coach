@@ -308,7 +308,8 @@ def build_fork_plan(
         raise BranchError(
             "AMBIGUOUS_TRUNK",
             f"番号 {parsed.digits} の元フォルダが複数あります（{', '.join(t.name for t in trunks)}）。"
-            "どれが元か決まらないので分岐しません。先に番号の重複を解消する",
+            "どれが元か決まらないので分岐しません。先に番号の重複を解消する"
+            "（一方を novel_code_allocate の next で採番し直し、config.md の表と「資料上の別名」を揃える）",
         )
 
     if branch is None:
