@@ -46,6 +46,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import format_manifest as nfm  # noqa: E402
 import prose_signals as ps  # noqa: E402
 from novel_glossary import first_chapter_in  # noqa: E402
 from novel_punctuation_metrics import measure_text  # noqa: E402
@@ -186,6 +187,80 @@ class Materials:
         return "\n\n---\n\n".join(p for p in parts if p)
 
 
+def _active_manifest_profiles(work: Path) -> list[nfm.FormatProfile]:
+    meta_path = work / "_meta.md"
+    if not meta_path.is_file():
+        return []
+    try:
+        manifest = nfm.load_repo_manifest()
+    except nfm.ManifestError:
+        return []
+    if manifest is None:
+        return []
+    import novel_howto_contract_check as nhc
+
+    contract = nhc.check_meta(_read(meta_path), ROOT)
+    selected = [leaf.relative_id.replace("\\", "/") for leaf in contract.selected if leaf.relative_id]
+    return [profile for profile in manifest.profiles if nfm.profile_active(selected, profile)]
+
+
+def _strip_blank_label_lines(
+    chapter_section: str,
+    labels: list[tuple[str, str, dict[str, tuple[str, ...]]]],
+) -> str:
+    """推奨欄の未記入行（空欄・filler）だけを取り除く。"""
+    if not labels:
+        return chapter_section
+    kept: list[str] = []
+    for line in chapter_section.splitlines(keepends=True):
+        bare = line.rstrip("\r\n")
+        drop = False
+        for label, filler, aliases in labels:
+            for name in nfm.names_for_label(label, aliases):
+                match = nfm.label_line_re(name).match(bare)
+                if match:
+                    value = match.group(1).strip()
+                    if value in (nfm.BLANK_VALUES | {filler.strip()}):
+                        drop = True
+                        break
+            if drop:
+                break
+        if not drop:
+            kept.append(line)
+    return "".join(kept)
+
+
+def check_and_filter_chapter_section(
+    work: Path,
+    chapter: int,
+    chapter_section: str,
+    *,
+    profiles: list[nfm.FormatProfile] | None = None,
+) -> str:
+    """マニフェストの章欄だけを field_state で検査する。
+
+    - `chapter_fields` が未記入（空値・filler）なら BeatDraftError で止める。
+    - `chapter_extra_fields` が未記入なら、その行を除いて返す（止めない）。
+    """
+    active = _active_manifest_profiles(work) if profiles is None else profiles
+    if not active:
+        return chapter_section
+    blocking: list[str] = []
+    extra_specs: list[tuple[str, str, dict[str, tuple[str, ...]]]] = []
+    for profile in active:
+        for label in profile.chapter_fields:
+            if nfm.field_state(chapter_section, label, filler=profile.filler, aliases=profile.aliases) == nfm.STATE_BLANK:
+                if label not in blocking:
+                    blocking.append(label)
+        for label in profile.chapter_extra_fields:
+            extra_specs.append((label, profile.filler, profile.aliases))
+    if blocking:
+        raise BeatDraftError(
+            f"第{chapter}章に未記入の欄があるため執筆を始められない: " + "・".join(blocking)
+        )
+    return _strip_blank_label_lines(chapter_section, extra_specs)
+
+
 def build_materials(work: Path, scene_id: str, forbidden: list[str], leaves: list[Path]) -> Materials:
     chapter = chapter_number(scene_id)
     design = _read(work / "design_specification.md")
@@ -193,6 +268,8 @@ def build_materials(work: Path, scene_id: str, forbidden: list[str], leaves: lis
     if not character_md:
         raise BeatDraftError(f"character.md が無い: {work}")
     heading, chapter_section = chapter_heading(design, chapter)
+    if chapter_section:
+        chapter_section = check_and_filter_chapter_section(work, chapter, chapter_section)
     design_parts = [s for s in (section(design, re.escape(h), 2) for h in DESIGN_SECTIONS) if s]
     if chapter_section:
         design_parts.append(chapter_section)

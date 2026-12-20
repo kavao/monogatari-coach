@@ -728,3 +728,67 @@ def test_world_reduced_uses_glossary_first_chapter_forms() -> None:
     world = WORLD + "| term_003 | 冬囲い | 制度 | 冬の備え | ― | ― | 第3章で初出 |\n"
     reduced = nbd.world_reduced(world, 1)
     assert "石倉庫の跡" in reduced and "当番表" not in reduced and "冬囲い" not in reduced
+
+
+def test_unfilled_chapter_labels_ignores_heading_and_filled() -> None:
+    import format_manifest as nfm
+
+    profile = nfm.FormatProfile(
+        id="body_therapy",
+        source="working",
+        selected_any=("genre/body_therapy.md",),
+        config_rows=(),
+        chapter_fields=("深度", "越え方"),
+        chapter_extra_fields=("治療欲",),
+        aliases={"深度": ("治療深度",)},
+        skip_extra_field="深度",
+        skip_extra_when="depth_all_zero",
+        filler="（未記入・要確認）",
+    )
+    # chapter_fields が空値＋次行が未記入でも両方止める（改行またぎ無し）
+    chapter_block = (
+        "### 第1章 はじまり\n"
+        "**深度**:\n"
+        "**越え方**: （未記入・要確認）\n"
+        "**確定**:\n\n"
+        "1. 太郎が動く。\n"
+    )
+    with pytest.raises(nbd.BeatDraftError, match="深度・越え方"):
+        nbd.check_and_filter_chapter_section(Path("."), 1, chapter_block, profiles=[profile])
+
+    # 推奨欄の未記入は止めずに行だけ取り除く
+    chapter_extra = (
+        "### 第1章 はじまり\n"
+        "**治療深度**: 深度Lv.3\n"
+        "**越え方**: 越え方②\n"
+        "**治療欲**: （未記入・要確認）\n"
+        "**確定**:\n\n"
+        "1. 太郎が動く。\n"
+    )
+    filtered = nbd.check_and_filter_chapter_section(Path("."), 1, chapter_extra, profiles=[profile])
+    assert "**治療欲**" not in filtered
+    assert "**治療深度**: 深度Lv.3" in filtered
+    assert "**確定**:" in filtered
+
+
+def test_build_materials_refuses_unfilled_chapter_fields(tmp_path: Path) -> None:
+    work = _work(tmp_path)
+    (work / "_meta.md").write_text(
+        "# I. 内部メタ情報\n\n## 3.5 Plan Mode Gate B 記録\n"
+        "- **創作技法契約**:\n  - **selected**:\n"
+        "    - relative_id: genre/body_therapy.md\n"
+        "      - standard_path: なし\n      - working_path: _how_to/genre/body_therapy.md\n"
+        "      - effective_path: _how_to/genre/body_therapy.md\n",
+        encoding="utf-8",
+    )
+    design = work / "design_specification.md"
+    text = design.read_text(encoding="utf-8")
+    target = "第1章"
+    idx = text.index(target)
+    nl = text.index("\n", idx)
+    design.write_text(
+        text[: nl + 1] + "**深度**:\n**越え方**: （未記入・要確認）\n" + text[nl + 1 :],
+        encoding="utf-8",
+    )
+    with pytest.raises(nbd.BeatDraftError, match="未記入の欄"):
+        nbd.build_materials(work, "ch01-001", [], [])

@@ -1,0 +1,27 @@
+schema_version: 1
+updated_at: "2026-12-20"
+profiles:
+  - id: body_therapy
+    source: working
+    match:
+      selected_any:
+        - genre/body_therapy.md
+        - episode/mature/epsode_mature_progression.md
+    config_rows:
+      - 治療深度
+      - 妊娠
+    chapter_fields:
+      - 深度
+      - 越え方
+    chapter_extra_fields:
+      - 治療欲
+      - 治療器
+      - 体位
+      - ZENGI
+    aliases:
+      深度:
+        - 治療深度
+    skip_when:
+      field: 深度
+      extra: depth_all_zero
+    filler: "（未記入・要確認）"

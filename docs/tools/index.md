@@ -592,11 +592,30 @@ python tools/novel_punctuation_metrics.py novels/NNN_作品名/_novel_text/novel
 # 確認（読み取り専用）— 不足・要確認・情報を表示する
 uv run python tools/novel_migration_audit.py novels/NNN_作品名
 
+# 全作品を一覧（読み取り専用）— 欄なし・未記入・対象外をまとめて見る
+uv run python tools/novel_migration_audit.py --scan-all
+
 # JSON で出す
 uv run python tools/novel_migration_audit.py novels/NNN_作品名 --json
 ```
 
-実行後、不足と要確認が一覧になります。直す作業は承認のあとです。手順は [古い形式を今の形にするとき](../workflow/novel-revision-branch.md#古い形式を今の形にするとき) です。
+実行後、不足と要確認が一覧になります。プロファイル任意欄の定義は `_how_to/format_manifest.yaml`（無ければ `_how_to.example/format_manifest.yaml`）から読み、欄なし・未記入・記入済みの3状態で表示します。直す作業は承認のあとです。手順は [古い形式を今の形にするとき](../workflow/novel-revision-branch.md#古い形式を今の形にするとき) です。
+
+---
+
+### `novel_format_sync.py` — 欠けているフォーマット欄の空枠を差し込む
+
+マニフェスト（`format_manifest.yaml`）だけを根拠に、`config.md` の表の行や `design_specification.md` の章欄で「欄なし」になっている箇所へ空枠（例: `（未記入・要確認）`）を差し込みます。既定は差分表示のみで、ファイルは変わりません。
+
+```bash
+# 確認（表示のみ）— 差し込む空枠と差分を確認する
+uv run python tools/novel_format_sync.py novels/NNN_作品名
+
+# 書き込み（差分を確認してから）— _novel_text_backup/ へ退避してから置き換える
+uv run python tools/novel_format_sync.py novels/NNN_作品名 --apply
+```
+
+`--apply` 実行時は、ストーリー反映の途中や排他中であれば中止します。深度など必須の章欄が未決の章には、推奨欄の空枠を入れません（2段階）。既存の記入済み欄・未記入行・BOM・改行コードは変更しません。
 
 ---
 

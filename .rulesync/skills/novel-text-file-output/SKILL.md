@@ -29,6 +29,7 @@ targets: ["*"]
 - 単一章の依頼、`batch_manifest` の各章、既存章への場面追記のどれでも、開始時に対象場面を確定し、ON なら契約を再読する。初稿・再起草では下記の場面表を作ってから `contract.yaml` / `beats.yaml` を整える。章出来事から beats を起こす／直す前に `python tools/novel_beat_intent_check.py <作品> --design-check` の括弧外欠如を見る（助言。約束が外に残っていれば先に括弧分け。終了コードでは止めない）。`python tools/novel_beat_intent_check.py <作品> --scene <id> --paren-check` が終了コード 0 であることを `prepare` の前条件にする（1 なら括弧・欠如動詞・forbidden 定型を直して再開。認識の動詞の助言だけでは止めない）。そのあと `prepare` を実行し、active run を確認して本文作業へ進む。準備できない章はその章で停止し、`_novel_text` を直接追記・先行作成しない。単一章の停止条件はゲートの免除にならない。
 - 章の遷移は `prepare` → 候補作成 → `receive` → `inspect`（必要なら修復・publish・story reflection）を同じ章で完了した証跡を条件にする。`novel_project_check --check-inspection-layers` の終了コードが0でも、未計測警告があれば次章へ進まない。
 - 既存本文の後追い計測も同じゲートを使う。最初の未計測章を拾い、`contract/beats` の欠落を補ってから計測を完了し、次の章へ移る。
+- 設計書の未記入欄ガードが自動で効くのは `tools/novel_beat_draft.py` を使う執筆だけです（`chapter_fields` が未記入なら停止、推奨欄 `chapter_extra_fields` の未記入行は除いて渡す）。設計書を直接読んで書く通常執筆では、起草の前に `chapter_fields` に未記入が無いことを確かめ、未記入の推奨欄は本文の材料に使わない。
 
 ## 完了の定義（本文出力での適用）
 

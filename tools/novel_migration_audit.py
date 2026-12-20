@@ -4,6 +4,8 @@
 
 Gate A（novel_project_check）には混ぜない。作品ファイルは書き換えない。
 不足・要確認・情報を1回で列挙する。
+プロファイル任意欄は `_how_to/format_manifest.yaml`（無ければ `_how_to.example/`）を読む。
+定義が無いときは情報「定義がないため未検査」。欄は欄なし／未記入／記入済みの3状態。
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ _TOOLS_DIR = Path(__file__).resolve().parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
+import format_manifest as nfm  # noqa: E402
 import novel_character_md_check as nchar  # noqa: E402
 import novel_code_allocate as nca  # noqa: E402
 import novel_glossary as ngl  # noqa: E402
@@ -41,7 +44,6 @@ PROPOSAL_TARGET = re.compile(r"ターゲット層")
 PROPOSAL_SYNOPSIS = re.compile(r"あらすじ")
 PROPOSAL_APPEAL_HEAD = re.compile(r"^#{1,6}\s+.*魅力", re.M)
 PROPOSAL_APPEAL_BOLD = re.compile(r"^\s*[-*]?\s*\*\*[^*]*魅力[^*]*\*\*\s*$", re.M)
-DEPTH_LEVEL = re.compile(r"(?:深度)?Lv\.(\d+)")
 CHAPTER_STATUS_ROW = re.compile(
     r"^\s*\|\s*CHAPTER_STATUS\s*\|",
     re.I | re.M,
@@ -64,28 +66,8 @@ DESIGN_FILES = (
 )
 
 
-@dataclass(frozen=True)
-class ProfileSpec:
-    """selected にあるときだけ見る任意欄。Gate A の必須にはしない。"""
-
-    relative_id: str
-    source: str  # standard / working
-    config_labels: tuple[str, ...]
-    chapter_labels: tuple[str, ...]
-    chapter_extra_labels: tuple[str, ...]
-
-
-# 作業用葉の欄名は公式ルールへ昇格しない（rule-authoring 2.1）。
-# 選ばれているときだけ要確認。ヒューマンドラマだけの旧作には出さない。
-PROFILE_SPECS: tuple[ProfileSpec, ...] = (
-    ProfileSpec(
-        relative_id="genre/body_therapy.md",
-        source="working",
-        config_labels=("治療深度", "妊娠"),
-        chapter_labels=("深度", "越え方"),
-        chapter_extra_labels=("治療欲", "治療器", "体位", "ZENGI"),
-    ),
-)
+# プロファイル任意欄の定義は `_how_to/format_manifest.yaml`（無ければ `_how_to.example/`）。
+# tools 側に葉名・欄名を置かない。Gate A の必須にはしない。
 
 
 @dataclass(frozen=True)
@@ -562,41 +544,11 @@ def _design_common_findings(design: FileRead, config: FileRead) -> list[Finding]
     return findings
 
 
-def _label_line_re(label: str) -> re.Pattern[str]:
-    flags = re.M
-    if label.upper() == "ZENGI":
-        flags |= re.I
-    return re.compile(rf"^\s*[-*]?\s*\*{{0,2}}{re.escape(label)}\*{{0,2}}\s*[:：]", flags)
-
-
-def _depth_levels(body: str) -> list[int]:
-    levels: list[int] = []
-    for match in _label_line_re("深度").finditer(body):
-        line = body[match.start() :].splitlines()[0]
-        levels.extend(int(num) for num in DEPTH_LEVEL.findall(line))
-    return levels
-
-
-def _chapter_is_touchless(body: str) -> bool:
-    """手当てしない章は、深度の数値がすべて0のときだけ。注記の「触れない」では決めない。"""
-    levels = _depth_levels(body)
-    return bool(levels) and all(num == 0 for num in levels)
-
-
 def selected_relative_ids(read: FileRead) -> list[str]:
     if read.state != "ok" or read.text is None:
         return []
     contract = nhc.check_meta(read.text, repo_root())
     return [leaf.relative_id.replace("\\", "/") for leaf in contract.selected if leaf.relative_id]
-
-
-def _profile_active(selected: list[str], relative_id: str) -> bool:
-    want = relative_id.replace("\\", "/").lower()
-    for item in selected:
-        got = item.replace("\\", "/").lower()
-        if got == want or got.endswith("/" + want):
-            return True
-    return False
 
 
 def _source_note(source: str) -> str:
@@ -605,64 +557,209 @@ def _source_note(source: str) -> str:
     return "標準葉の任意欄"
 
 
-def _profile_findings(
+def _match_note(profile: nfm.FormatProfile) -> str:
+    return " / ".join(profile.selected_any)
+
+
+def _config_row_state(text: str, label: str, filler: str) -> str:
+    match = re.search(rf"^\s*\|\s*{re.escape(label)}\s*\|\s*([^|]*)\|", text, re.M)
+    if not match:
+        if nfm.config_table_has_row(text, label):
+            return nfm.STATE_BLANK
+        return nfm.STATE_MISSING
+    value = match.group(1).strip()
+    blanks = nfm.BLANK_VALUES | {filler.strip()}
+    if value in blanks:
+        return nfm.STATE_BLANK
+    return nfm.STATE_FILLED
+
+
+def _profile_audit(
     selected: list[str],
     *,
     config: FileRead,
     design: FileRead,
-) -> list[Finding]:
-    """selected にある葉の欄名だけを要確認にする。契約が無い作品には出さない。"""
+    declined: bool = False,
+    catalog_root: Path | None = None,
+) -> tuple[list[Finding], dict[str, Any]]:
+    """selected にある葉の欄名を検査し、3区分（欄なし／未記入／対象外・見送り）の要約も返す。"""
+    report: dict[str, Any] = {
+        "manifest": None,
+        "missing": [],
+        "blank": [],
+        "skipped": [],
+    }
+    if declined:
+        report["skipped"].append("契約見送り（_meta.md §3.5）")
+        return [], report
+    try:
+        manifest = nfm.load_repo_manifest(catalog_root or repo_root())
+    except nfm.ManifestError as error:
+        return (
+            [
+                Finding(
+                    "format_manifest_invalid",
+                    "confirm",
+                    nfm.MANIFEST_NAME,
+                    f"フォーマット定義が読めない: {error}",
+                )
+            ],
+            report,
+        )
+    if manifest is None:
+        return (
+            [
+                Finding(
+                    "format_manifest_missing",
+                    "info",
+                    nfm.MANIFEST_NAME,
+                    "定義がないため未検査",
+                )
+            ],
+            report,
+        )
+    report["manifest"] = {
+        "source_kind": manifest.source_kind,
+        "updated_at": manifest.updated_at,
+        "schema_version": manifest.schema_version,
+    }
     if not selected:
-        return []
+        return [], report
     findings: list[Finding] = []
     blocks, _dups = parse_chapter_blocks(design.text) if design.state == "ok" and design.text else ({}, [])
-    for spec in PROFILE_SPECS:
-        if not _profile_active(selected, spec.relative_id):
+    for profile in manifest.profiles:
+        if not nfm.profile_active(selected, profile):
             continue
-        note = _source_note(spec.source)
+        note = _source_note(profile.source)
+        matched = _match_note(profile)
         if config.state == "ok" and config.text is not None:
-            missing_config = [label for label in spec.config_labels if label not in config.text]
+            missing_config: list[str] = []
+            blank_config: list[str] = []
+            for label in profile.config_rows:
+                state = _config_row_state(config.text, label, profile.filler)
+                if state == nfm.STATE_MISSING:
+                    missing_config.append(label)
+                elif state == nfm.STATE_BLANK:
+                    blank_config.append(label)
             for label in missing_config:
+                report["missing"].append(f"config.md: {label}")
                 findings.append(
                     Finding(
                         "profile_config",
                         "confirm",
                         "config.md",
-                        f"selected に {spec.relative_id} があるのに、{label} の欄が無い（{note}）",
+                        f"selected に {matched} があるのに、{label} の表の行が無い（{note}）",
+                    )
+                )
+            for label in blank_config:
+                report["blank"].append(f"config.md: {label}")
+                findings.append(
+                    Finding(
+                        "profile_config_blank",
+                        "confirm",
+                        "config.md",
+                        f"selected に {matched} があるのに、{label} の表の行が未記入（{note}）",
                     )
                 )
         if design.state != "ok" or design.text is None or not blocks:
             continue
-        for label in spec.chapter_labels:
-            pattern = _label_line_re(label)
-            missing = [n for n, body in sorted(blocks.items()) if not pattern.search(body)]
+        for label in profile.chapter_fields:
+            missing = [
+                n
+                for n, body in sorted(blocks.items())
+                if nfm.field_state(body, label, filler=profile.filler, aliases=profile.aliases) == nfm.STATE_MISSING
+            ]
+            blank = [
+                n
+                for n, body in sorted(blocks.items())
+                if nfm.field_state(body, label, filler=profile.filler, aliases=profile.aliases) == nfm.STATE_BLANK
+            ]
             if missing:
+                report["missing"].append(f"design_specification.md: {_chapter_list(missing)} {label}")
                 findings.append(
                     Finding(
                         "profile_chapter",
                         "confirm",
                         "design_specification.md",
-                        f"selected に {spec.relative_id} があるのに、{_chapter_list(missing)}に{label}が無い（{note}）",
+                        f"selected に {matched} があるのに、{_chapter_list(missing)}に{label}が無い（{note}）",
                     )
                 )
-        if spec.chapter_extra_labels:
+            if blank:
+                report["blank"].append(f"design_specification.md: {_chapter_list(blank)} {label}")
+                findings.append(
+                    Finding(
+                        "profile_chapter_blank",
+                        "confirm",
+                        "design_specification.md",
+                        f"selected に {matched} があるのに、{_chapter_list(blank)}の{label}が未記入（{note}）",
+                    )
+                )
+        if profile.chapter_extra_fields:
             extra_missing: list[str] = []
+            extra_blank: list[str] = []
             for n, body in sorted(blocks.items()):
-                if _chapter_is_touchless(body):
-                    continue
-                absent = [label for label in spec.chapter_extra_labels if not _label_line_re(label).search(body)]
+                if profile.skip_extra_field:
+                    gate_state = nfm.field_state(
+                        body,
+                        profile.skip_extra_field,
+                        filler=profile.filler,
+                        aliases=profile.aliases,
+                    )
+                    if gate_state != nfm.STATE_FILLED:
+                        report["skipped"].append(f"第{n}章: 推奨欄（{profile.skip_extra_field}が未決のため保留）")
+                        continue
+                    if nfm.skip_extra_fields(body, profile):
+                        report["skipped"].append(f"第{n}章: 推奨欄（{profile.skip_extra_field}0のため対象外）")
+                        continue
+                absent = [
+                    label
+                    for label in profile.chapter_extra_fields
+                    if nfm.field_state(body, label, filler=profile.filler, aliases=profile.aliases) == nfm.STATE_MISSING
+                ]
+                empty = [
+                    label
+                    for label in profile.chapter_extra_fields
+                    if nfm.field_state(body, label, filler=profile.filler, aliases=profile.aliases) == nfm.STATE_BLANK
+                ]
                 if absent:
                     extra_missing.append(f"第{n}章（{'・'.join(absent)}）")
+                if empty:
+                    extra_blank.append(f"第{n}章（{'・'.join(empty)}）")
             if extra_missing:
+                report["missing"].append(f"design_specification.md: {'、'.join(extra_missing)}")
                 findings.append(
                     Finding(
                         "profile_chapter_extra",
                         "confirm",
                         "design_specification.md",
-                        f"selected に {spec.relative_id} があるのに、"
+                        f"selected に {matched} があるのに、"
                         f"{'、'.join(extra_missing)}に推奨欄が無い（{note}）",
                     )
                 )
+            if extra_blank:
+                report["blank"].append(f"design_specification.md: {'、'.join(extra_blank)}")
+                findings.append(
+                    Finding(
+                        "profile_chapter_extra_blank",
+                        "confirm",
+                        "design_specification.md",
+                        f"selected に {matched} があるのに、"
+                        f"{'、'.join(extra_blank)}の推奨欄が未記入（{note}）",
+                    )
+                )
+    return findings, report
+
+
+def _profile_findings(
+    selected: list[str],
+    *,
+    config: FileRead,
+    design: FileRead,
+    catalog_root: Path | None = None,
+) -> list[Finding]:
+    findings, _report = _profile_audit(
+        selected, config=config, design=design, catalog_root=catalog_root
+    )
     return findings
 
 
@@ -683,7 +780,12 @@ def _work_migrate_findings(work: Path) -> list[Finding]:
     return []
 
 
-def audit_work(work: Path, *, novels_root: Path | None = None) -> dict[str, Any]:
+def audit_work(
+    work: Path,
+    *,
+    novels_root: Path | None = None,
+    catalog_root: Path | None = None,
+) -> dict[str, Any]:
     work = work.resolve()
     novels_root = (novels_root or work.parent).resolve()
     reads = {name: read_file(work / name) for name in DESIGN_FILES}
@@ -709,9 +811,20 @@ def audit_work(work: Path, *, novels_root: Path | None = None) -> dict[str, Any]
     findings.extend(_proposal_findings(reads["proposal.md"]))
     findings.extend(_design_common_findings(design_read, reads["config.md"]))
     selected = selected_relative_ids(reads["_meta.md"])
-    findings.extend(
-        _profile_findings(selected, config=reads["config.md"], design=design_read)
+    meta_read = reads["_meta.md"]
+    declined = (
+        meta_read.state == "ok"
+        and meta_read.text is not None
+        and CURRENTIZE_DECLINE.search(meta_read.text) is not None
     )
+    profile_findings, profile_report = _profile_audit(
+        selected,
+        config=reads["config.md"],
+        design=design_read,
+        declined=declined,
+        catalog_root=catalog_root,
+    )
+    findings.extend(profile_findings)
     findings.extend(_meta_yaml_findings(work))
     findings.extend(schedule["findings"])
     if design_read.state == "ok":
@@ -723,6 +836,7 @@ def audit_work(work: Path, *, novels_root: Path | None = None) -> dict[str, Any]
         "schedule_kind": schedule["kind"],
         "missing_files": missing_files,
         "selected": selected,
+        "profile_report": profile_report,
         "findings": [asdict(item) for item in findings],
         "counts": {
             "gap": sum(1 for item in findings if item.severity == "gap"),
@@ -739,6 +853,13 @@ def _print_human(payload: dict[str, Any]) -> None:
     selected = payload.get("selected") or []
     if selected:
         print("契約葉: " + ", ".join(selected))
+    profile_report = payload.get("profile_report") or {}
+    manifest_info = profile_report.get("manifest")
+    if manifest_info:
+        print(
+            f"フォーマット定義: {manifest_info['source_kind']} / updated_at: {manifest_info['updated_at']}"
+            "（新旧判定には使わない）"
+        )
     if payload["missing_files"]:
         print("欠けたファイル: " + ", ".join(payload["missing_files"]))
     labels = {"gap": "不足", "confirm": "要確認", "info": "情報"}
@@ -750,25 +871,127 @@ def _print_human(payload: dict[str, Any]) -> None:
         print(f"{labels[key]} ({len(rows)})")
         for item in rows:
             print(f"- [{item['id']}] {item['file']}: {item['message']}")
+    if any(profile_report.get(key) for key in ("missing", "blank", "skipped")):
+        print("フォーマット欄の3区分:")
+        for key, title in (
+            ("missing", "欄なし"),
+            ("blank", "未記入"),
+            ("skipped", "対象外・見送り"),
+        ):
+            items = profile_report.get(key) or []
+            print(f"  {title} ({len(items)})")
+            for text in items:
+                print(f"  - {text}")
     if not payload["findings"]:
         print("指摘なし")
 
 
+def _iter_work_dirs(novels_dir: Path) -> list[Path]:
+    works: list[Path] = []
+    for entry in sorted(novels_dir.iterdir()):
+        if not entry.is_dir() or entry.name.startswith("_"):
+            continue
+        if (entry / "config.md").is_file() or (entry / "_meta.md").is_file():
+            works.append(entry)
+    return works
+
+
+def scan_all_works(
+    novels_dir: Path,
+    *,
+    catalog_root: Path | None = None,
+) -> dict[str, Any]:
+    """読み取り専用で全作品の欄なし／未記入／対象外・見送りを集計する。"""
+    novels_dir = novels_dir.resolve()
+    rows: list[dict[str, Any]] = []
+    manifest_info: dict[str, Any] | None = None
+    for work in _iter_work_dirs(novels_dir):
+        meta_read = read_file(work / "_meta.md")
+        config_read = read_file(work / "config.md")
+        design_read = read_file(work / "design_specification.md")
+        selected = selected_relative_ids(meta_read)
+        declined = (
+            meta_read.state == "ok"
+            and meta_read.text is not None
+            and CURRENTIZE_DECLINE.search(meta_read.text) is not None
+        )
+        findings, report = _profile_audit(
+            selected,
+            config=config_read,
+            design=design_read,
+            declined=declined,
+            catalog_root=catalog_root,
+        )
+        if manifest_info is None and report.get("manifest"):
+            manifest_info = report["manifest"]
+        if report["missing"] or report["blank"] or report["skipped"]:
+            rows.append(
+                {
+                    "work": work.name,
+                    "missing": len(report["missing"]),
+                    "blank": len(report["blank"]),
+                    "skipped": len(report["skipped"]),
+                    "findings": len(findings),
+                }
+            )
+    return {
+        "novels_dir": str(novels_dir.as_posix()),
+        "manifest": manifest_info,
+        "total_works": len(_iter_work_dirs(novels_dir)),
+        "matched_works": len(rows),
+        "with_issues": sum(1 for row in rows if row["missing"] or row["blank"]),
+        "rows": rows,
+    }
+
+
+def _print_scan(payload: dict[str, Any]) -> None:
+    print(f"=== 現行化一覧（読み取り専用）: {payload['novels_dir']} ===")
+    manifest = payload.get("manifest")
+    if manifest:
+        print(
+            f"フォーマット定義: {manifest['source_kind']} / updated_at: {manifest['updated_at']}"
+            "（新旧判定には使わない）"
+        )
+    else:
+        print("フォーマット定義: なし（定義がないため未検査）")
+    print(
+        f"対象作品: {payload['total_works']} / 該当・見送りあり: {payload['matched_works']}"
+        f" / 欄なし・未記入あり: {payload['with_issues']}"
+    )
+    for row in payload["rows"]:
+        print(
+            f"- {row['work']}: 欄なし {row['missing']} / 未記入 {row['blank']}"
+            f" / 対象外・見送り {row['skipped']}"
+        )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="旧形式作品の現行化診断（読み取り専用。Gate A に混ぜない）")
-    parser.add_argument("work_dir", type=Path, help="novels/NNN_作品名")
-    parser.add_argument("--novels-dir", type=Path, default=None, help="novels/（既定: 作品の親）")
+    parser.add_argument("work_dir", type=Path, nargs="?", help="novels/NNN_作品名")
+    parser.add_argument("--novels-dir", type=Path, default=None, help="novels/（既定: 作品の親、または ./novels）")
+    parser.add_argument("--scan-all", action="store_true", help="読み取り専用で全作品のフォーマット欄を一覧する")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
-    work = args.work_dir
-    if not work.is_dir():
-        print(f"作品フォルダが無い: {work}", file=sys.stderr)
-        return 2
     if hasattr(sys.stdout, "reconfigure"):
         try:
             sys.stdout.reconfigure(encoding="utf-8")
         except (OSError, ValueError):
             pass
+    if args.scan_all:
+        novels_dir = args.novels_dir or (repo_root() / "novels")
+        if not novels_dir.is_dir():
+            print(f"novels フォルダが無い: {novels_dir}", file=sys.stderr)
+            return 2
+        payload = scan_all_works(novels_dir)
+        if args.json:
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+        else:
+            _print_scan(payload)
+        return 0
+    work = args.work_dir
+    if work is None or not work.is_dir():
+        print(f"作品フォルダが無い: {work}", file=sys.stderr)
+        return 2
     payload = audit_work(work, novels_root=args.novels_dir)
     if args.json:
         print(json.dumps(payload, ensure_ascii=False, indent=2))

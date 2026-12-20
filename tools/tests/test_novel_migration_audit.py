@@ -424,7 +424,7 @@ def test_profile_touchless_chapter_skips_extra(tmp_path: Path) -> None:
     (work / "_meta.md").write_text(_selected_meta("genre/body_therapy.md"), encoding="utf-8")
     (work / "config.md").write_text(
         "## 基本情報\n\n| 項目 | 内容 |\n|------|------|\n| novel_ID | 001 |\n"
-        "| 治療深度上限 | 深度Lv.0 |\n| 妊娠 | 出さない |\n",
+        "| 治療深度 | 深度Lv.0 |\n| 妊娠 | 出さない |\n",
         encoding="utf-8",
     )
     (work / "design_specification.md").write_text(
@@ -444,7 +444,7 @@ def test_profile_body_therapy_complete_has_no_profile_finding(tmp_path: Path) ->
     )
     (work / "config.md").write_text(
         "## 基本情報\n\n| 項目 | 内容 |\n|------|------|\n| novel_ID | 001 |\n"
-        "| 治療深度上限 | 深度Lv.0 |\n| 妊娠 | 出さない |\n",
+        "| 治療深度 | 深度Lv.0 |\n| 妊娠 | 出さない |\n",
         encoding="utf-8",
     )
     (work / "design_specification.md").write_text(_therapy_design(), encoding="utf-8")
@@ -493,7 +493,7 @@ def test_profile_touch_note_is_not_touchless(tmp_path: Path) -> None:
     (work / "_meta.md").write_text(_selected_meta("genre/body_therapy.md"), encoding="utf-8")
     (work / "config.md").write_text(
         "## 基本情報\n\n| 項目 | 内容 |\n|------|------|\n| novel_ID | 001 |\n"
-        "| 治療深度上限 | 深度Lv.4 |\n| 妊娠 | 出さない |\n",
+        "| 治療深度 | 深度Lv.4 |\n| 妊娠 | 出さない |\n",
         encoding="utf-8",
     )
     (work / "design_specification.md").write_text(
@@ -510,7 +510,7 @@ def test_profile_label_accepts_list_marker(tmp_path: Path) -> None:
     (work / "_meta.md").write_text(_selected_meta("genre/body_therapy.md"), encoding="utf-8")
     (work / "config.md").write_text(
         "## 基本情報\n\n| 項目 | 内容 |\n|------|------|\n| novel_ID | 001 |\n"
-        "| 治療深度上限 | 深度Lv.2 |\n| 妊娠 | 出さない |\n",
+        "| 治療深度 | 深度Lv.2 |\n| 妊娠 | 出さない |\n",
         encoding="utf-8",
     )
     (work / "design_specification.md").write_text(
@@ -538,3 +538,199 @@ def test_duplicate_chapter_headings_are_merged(tmp_path: Path) -> None:
     assert dups and "第1章" in dups[0]["message"]
     assert not _findings(payload, "design_volume")
     assert not _findings(payload, "design_state")
+
+
+def test_profile_progression_leaf_fires(tmp_path: Path) -> None:
+    work = _work(tmp_path)
+    (work / "_meta.md").write_text(
+        _selected_meta("episode/mature/epsode_mature_progression.md"),
+        encoding="utf-8",
+    )
+    (work / "design_specification.md").write_text(
+        _therapy_design(depth_ch2=False, extra_ch1=False, ch1_depth="深度Lv.2"),
+        encoding="utf-8",
+    )
+    payload = nma.audit_work(work, novels_root=work.parent)
+    assert _findings(payload, "profile_config")
+    assert _findings(payload, "profile_chapter")
+    assert _findings(payload, "profile_chapter_extra")
+
+
+def test_profile_blank_filler_is_confirm(tmp_path: Path) -> None:
+    work = _work(tmp_path)
+    (work / "_meta.md").write_text(_selected_meta("genre/body_therapy.md"), encoding="utf-8")
+    (work / "config.md").write_text(
+        "## 基本情報\n\n| 項目 | 内容 |\n|------|------|\n| novel_ID | 001 |\n"
+        "| 治療深度 | （未記入・要確認） |\n| 妊娠 | （未記入・要確認） |\n",
+        encoding="utf-8",
+    )
+    (work / "design_specification.md").write_text(
+        "# 設計書\n\n## 3. 章構成\n\n### 第1章 はじまり\n"
+        "**深度**: （未記入・要確認）\n**越え方**: （未記入・要確認）\n"
+        "**治療欲**: （未記入・要確認）\n**治療器**: （未記入・要確認）\n"
+        "**体位**: （未記入・要確認）\n**ZENGI**: （未記入・要確認）\n"
+        "**分量目安**：4000字\n**状態変化**: 変わる\n",
+        encoding="utf-8",
+    )
+    payload = nma.audit_work(work, novels_root=work.parent)
+    assert _findings(payload, "profile_config_blank")
+    assert _findings(payload, "profile_chapter_blank")
+    assert not _findings(payload, "profile_config")
+    assert not _findings(payload, "profile_chapter")
+    assert not _findings(payload, "profile_chapter_extra")
+    assert not _findings(payload, "profile_chapter_extra_blank")
+
+
+def test_profile_config_ignores_prose_and_similar_row(tmp_path: Path) -> None:
+    work = _work(tmp_path)
+    (work / "_meta.md").write_text(_selected_meta("genre/body_therapy.md"), encoding="utf-8")
+    (work / "config.md").write_text(
+        "## 基本情報\n\n| 項目 | 内容 |\n|------|------|\n| novel_ID | 001 |\n"
+        "| 治療深度上限 | 深度Lv.3 |\n\n妊娠は扱わない。\n",
+        encoding="utf-8",
+    )
+    payload = nma.audit_work(work, novels_root=work.parent)
+    labels = {item["message"] for item in _findings(payload, "profile_config")}
+    assert any("治療深度" in row and "表の行が無い" in row for row in labels)
+    assert any("妊娠" in row and "表の行が無い" in row for row in labels)
+
+
+def test_profile_missing_depth_skips_extra(tmp_path: Path) -> None:
+    work = _work(tmp_path)
+    (work / "_meta.md").write_text(_selected_meta("genre/body_therapy.md"), encoding="utf-8")
+    (work / "config.md").write_text(
+        "## 基本情報\n\n| 項目 | 内容 |\n|------|------|\n| novel_ID | 001 |\n"
+        "| 治療深度 | 深度Lv.3 |\n| 妊娠 | 出さない |\n",
+        encoding="utf-8",
+    )
+    (work / "design_specification.md").write_text(
+        "# 設計書\n\n## 3. 章構成\n\n### 第1章 はじまり\n**視点**: 太郎\n"
+        "**分量目安**：4000字\n**状態変化**: 変わる\n",
+        encoding="utf-8",
+    )
+    payload = nma.audit_work(work, novels_root=work.parent)
+    chapter = _findings(payload, "profile_chapter")
+    assert any("深度" in item["message"] for item in chapter)
+    assert any("越え方" in item["message"] for item in chapter)
+    assert not _findings(payload, "profile_chapter_extra")
+    assert not _findings(payload, "profile_chapter_extra_blank")
+
+
+def test_profile_filled_depth_blank_extra_is_confirm(tmp_path: Path) -> None:
+    work = _work(tmp_path)
+    (work / "_meta.md").write_text(_selected_meta("genre/body_therapy.md"), encoding="utf-8")
+    (work / "config.md").write_text(
+        "## 基本情報\n\n| 項目 | 内容 |\n|------|------|\n| novel_ID | 001 |\n"
+        "| 治療深度 | 深度Lv.3 |\n| 妊娠 | 出さない |\n",
+        encoding="utf-8",
+    )
+    (work / "design_specification.md").write_text(
+        "# 設計書\n\n## 3. 章構成\n\n### 第1章 はじまり\n"
+        "**深度**: 深度Lv.3\n**越え方**: 越え方②\n"
+        "**治療欲**: （未記入・要確認）\n**治療器**: （未記入・要確認）\n"
+        "**体位**: （未記入・要確認）\n**ZENGI**: （未記入・要確認）\n"
+        "**分量目安**：4000字\n**状態変化**: 変わる\n",
+        encoding="utf-8",
+    )
+    payload = nma.audit_work(work, novels_root=work.parent)
+    extra_blank = _findings(payload, "profile_chapter_extra_blank")
+    assert extra_blank and "治療欲" in extra_blank[0]["message"]
+    assert not _findings(payload, "profile_chapter")
+    assert not _findings(payload, "profile_chapter_extra")
+
+
+def test_format_manifest_missing_is_info(tmp_path: Path) -> None:
+    work = _work(tmp_path)
+    (work / "_meta.md").write_text(_selected_meta("genre/body_therapy.md"), encoding="utf-8")
+    payload = nma.audit_work(work, novels_root=work.parent, catalog_root=tmp_path)
+    rows = _findings(payload, "format_manifest_missing")
+    assert len(rows) == 1
+    assert rows[0]["severity"] == "info"
+    assert rows[0]["message"] == "定義がないため未検査"
+    assert not _findings(payload, "profile_config")
+    assert not _findings(payload, "profile_chapter")
+
+
+def test_profile_report_three_buckets(tmp_path: Path) -> None:
+    work = _work(tmp_path)
+    (work / "_meta.md").write_text(_selected_meta("genre/body_therapy.md"), encoding="utf-8")
+    (work / "config.md").write_text(
+        "## 基本情報\n\n| 項目 | 内容 |\n|------|------|\n| novel_ID | 001 |\n"
+        "| 治療深度 | （未記入・要確認） |\n",
+        encoding="utf-8",
+    )
+    (work / "design_specification.md").write_text(
+        "# 設計書\n\n## 3. 章構成\n\n"
+        "### 第1章 なし\n**深度**: 深度Lv.0\n**越え方**: 越え方①\n\n"
+        "### 第2章 未決\n**視点**: 太郎\n",
+        encoding="utf-8",
+    )
+    payload = nma.audit_work(work, novels_root=work.parent)
+    report = payload["profile_report"]
+    assert report["manifest"]["updated_at"]
+    assert any("妊娠" in item for item in report["missing"])
+    assert any("治療深度" in item for item in report["blank"])
+    assert any("第1章" in item and "深度0" in item for item in report["skipped"])
+    assert any("第2章" in item and "未決" in item for item in report["skipped"])
+
+
+def test_scan_all_works_read_only(tmp_path: Path) -> None:
+    work = _work(tmp_path, "001_one")
+    (work / "_meta.md").write_text(_selected_meta("episode/mature/epsode_mature_progression.md"), encoding="utf-8")
+    (work / "design_specification.md").write_text(_therapy_design(extra_ch1=False, ch1_depth="深度Lv.2"), encoding="utf-8")
+    summary = nma.scan_all_works(work.parent)
+    assert summary["total_works"] == 1
+    assert summary["matched_works"] == 1
+    assert summary["with_issues"] == 1
+    row = summary["rows"][0]
+    assert row["work"] == "001_one"
+    assert row["missing"] >= 1
+
+
+def test_cli_scan_all_json(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    work = _work(tmp_path, "001_one")
+    (work / "_meta.md").write_text(_selected_meta("genre/body_therapy.md"), encoding="utf-8")
+    code = nma.main(["--scan-all", "--novels-dir", str(work.parent), "--json"])
+    assert code == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["total_works"] == 1
+    assert payload["rows"][0]["work"] == "001_one"
+
+
+def test_profile_declined_with_selected_skips_all_profile_findings(tmp_path: Path) -> None:
+    work = _work(tmp_path)
+    (work / "_meta.md").write_text(
+        "# I. 内部メタ情報\n\n## 1. 執筆フェーズ・ステータス\n- x\n\n"
+        "## 3.5 Plan Mode Gate B 記録\n"
+        "- **現行化**: 契約見送り（2026-12-19）\n"
+        "- **創作技法契約**:\n  - **selected**:\n"
+        "    - relative_id: genre/body_therapy.md\n"
+        "      - standard_path: なし\n      - working_path: _how_to/genre/body_therapy.md\n"
+        "      - effective_path: _how_to/genre/body_therapy.md\n",
+        encoding="utf-8",
+    )
+    payload = nma.audit_work(work, novels_root=work.parent)
+    assert not _findings(payload, "profile_config")
+    assert not _findings(payload, "profile_chapter")
+    assert not _findings(payload, "profile_chapter_extra")
+    assert any("契約見送り" in item for item in payload["profile_report"]["skipped"])
+
+
+def test_profile_depth_alias_counts_as_filled(tmp_path: Path) -> None:
+    work = _work(tmp_path)
+    (work / "_meta.md").write_text(_selected_meta("genre/body_therapy.md"), encoding="utf-8")
+    (work / "config.md").write_text(
+        "## 基本情報\n\n| 項目 | 内容 |\n|------|------|\n| novel_ID | 001 |\n"
+        "| 治療深度 | 深度Lv.2 |\n| 妊娠 | 出さない |\n",
+        encoding="utf-8",
+    )
+    (work / "design_specification.md").write_text(
+        "# 設計書\n\n## 3. 章構成\n\n### 第1章 はじまり\n"
+        "**治療深度**: 深度Lv.2\n**越え方**: 越え方①\n"
+        "**治療欲**: 平熱\n**治療器**: 平常\n**体位**: 座位\n**ZENGI**: 素式\n"
+        "**分量目安**：4000字\n**状態変化**: 変わる\n",
+        encoding="utf-8",
+    )
+    payload = nma.audit_work(work, novels_root=work.parent)
+    assert not _findings(payload, "profile_chapter")
+    assert not _findings(payload, "profile_chapter_extra")
