@@ -114,7 +114,7 @@ Gate B を行うときは分類軸を分けて判定し、チャットまたは 
 1. 既存ファイルと `source_material/` / `_source_material/` の有無を確認する。資料取り込み経路なら本スキルの前に **`source-material-intake`** を優先する。
 2. `novel-code-allocate` で採番し、フォルダ名と `config.md` の `novel_ID` を揃える。
 3. 必須資料（proposal / design / config / character / world / `_meta.md`）を作成・更新する（中身の厚さは Gate B）。
-   - `_meta.md` は手で一から書かない。`novel_onboard.py` が作ったもの（`novel_onboard.py` を通らずに作ったフォルダは `uv run python tools/novel_meta_check.py init novels/<作品>`）に書き足す。雛形 `_how_to.example/meta.md` の説明文は写さない。
+   - `_meta.md` は手で一から書かない。`novel_onboard.py` が作ったもの（`novel_onboard.py` を通らずに作ったフォルダは `uv run python tools/novel_meta_check.py init novels/<作品>`）に書き足す。雛形 `_how_to.example/meta.md` の説明文は写さない。新規作成時の「作品フォーマット情報」を保持する。作成時の版は適合確認や Gate B の完了を意味しない。
 4. `python tools/novel_scaffold.py novels/<作品>` で `_meta.yaml` と `references/novelai/` 等を揃える。
 5. `python tools/novel_character_md_check.py novels/<作品> --profile plan`
 6. `python tools/novel_project_check.py novels/<作品> --new-work`（不足時は `--bootstrap` 可。character 構造は既定で有効）。`--new-work` は `_meta.md` の形（必須見出し・重複なし）を確かめ、通ったら `config.md` に新規作品の印 `| META_FORM | REQUIRED |` を付ける。印のある作品は以後の check でも形を確かめる。新規起こしの Gate A だけで付け、既存作品・改訂枝には付けない。

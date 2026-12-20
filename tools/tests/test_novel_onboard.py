@@ -52,6 +52,10 @@ def test_new_onboard_writes_flags_and_layers(tmp_path: Path, monkeypatch) -> Non
     assert novel_onboard.main(["試験作品"]) == 0
 
     work = root / "novels" / "001_試験作品"
+    from work_format import parse_record, load_versions
+    record = parse_record((work / "_meta.md").read_text(encoding="utf-8"))
+    assert record["作成時の版"] == next(reversed(load_versions()))
+    assert record["適合確認済みの版"] == "—"
     flags = load_inspection_flags(work / "config.md")
     assert flags.metron is InspectionFlag.ON
     assert flags.chronos is InspectionFlag.OFF  # CHRONOS は休止中で既定 OFF

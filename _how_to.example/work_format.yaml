@@ -1,0 +1,75 @@
+# 作品版の正本。versions は古い順。profile 欄の定義は format_manifest.yaml を参照。
+versions:
+  - version: "1.0"
+    add:
+      proposal:
+        impact: author
+        file: proposal.md
+        check: [proposal_target, proposal_synopsis, proposal_appeal]
+        migration: ターゲット層・あらすじ・作品の魅力を確認する
+      outline:
+        impact: compare
+        file: design_specification.md
+        check: [design_outline, design_chapter_fields, design_chapter_dup, design_volume, design_state]
+        migration: 章構成・章別の分量目安と状態変化を確認する
+      schedule:
+        impact: compare
+        file: design_specification.md
+        when: written
+        check: [schedule_no_heading, schedule_unreadable, schedule_missing_entry]
+        migration: 執筆済みの各章にスケジュール行を設ける
+      config:
+        impact: future
+        file: config.md
+        check: [config_table, inspection_flags]
+        migration: 作品番号と検査設定の表を確認し、既存設定を維持する
+      status:
+        impact: future
+        file: config.md
+        when: optional
+        check: [config_chapter_status]
+        migration: 章末表示を明示する場合のみ CHAPTER_STATUS 行を追加する
+      character:
+        impact: compare
+        file: character.md
+        check: [character_structure]
+        migration: 人物プロフィールの構造を確認する
+      world:
+        impact: compare
+        file: world.md
+        check: [world_glossary]
+        migration: 用語節を現行書式に整える
+      meta:
+        impact: none
+        file: _meta.md
+        check: [meta_form]
+        migration: novel_meta_check.py migrate --dry-run で差分を確認する
+      contract:
+        impact: author
+        file: _meta.md
+        when: contract
+        check: [contract_selected, contract_showing, contract_mix]
+        migration: 契約の不足を提示し、Gate B を実施するか確認する
+      image_meta:
+        impact: none
+        file: _meta.yaml
+        check: [meta_yaml]
+        migration: novel_scaffold.py --meta-only で補完する
+      profile_config:
+        impact: future
+        file: config.md
+        when: selected
+        check: [profile_config, profile_config_blank, format_manifest_invalid, format_manifest_missing]
+        migration: 選択したプロファイルの設定行を確認する
+      profile_chapters:
+        impact: compare
+        file: design_specification.md
+        when: selected
+        check: [profile_chapter, profile_chapter_blank]
+        migration: 対象の章だけプロファイル欄を確認する
+      recommendations:
+        impact: future
+        file: design_specification.md
+        when: recommended
+        check: [profile_chapter_extra, profile_chapter_extra_blank]
+        migration: 必要な場合のみ推奨欄を補完する

@@ -211,6 +211,14 @@ def main(argv: list[str] | None = None) -> int:
     # 新規作成の判定と初期設定を同じ所有者に結び付ける。別プロセスが先に
     # 同じ作品フォルダを作った場合は、既存作品として設定を変更しない。
     if is_new_target:
+        from work_format import load_versions
+        import yaml
+
+        try:
+            creation_version = next(reversed(load_versions()))
+        except (ValueError, OSError, yaml.YAMLError) as error:
+            print(f"error: 作品版の定義を読み込めません: {error}", file=sys.stderr)
+            return 2
         try:
             novel_dir.mkdir(parents=True, exist_ok=False)
         except FileExistsError:
@@ -237,7 +245,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
             )
             # _meta.md は手で一から書かず、必須見出しのそろった形で始める（既存は書き換えない）
-            meta_path, meta_status = create_initial_meta(novel_dir)
+            meta_path, meta_status = create_initial_meta(novel_dir, creation_version=creation_version)
             actions.append((meta_path.name, meta_status))
     except MetaError as e:
         print(f"error: _meta.md の作成失敗: {e}", file=sys.stderr)

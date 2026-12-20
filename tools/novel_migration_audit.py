@@ -585,6 +585,7 @@ def _profile_audit(
     """selected にある葉の欄名を検査し、3区分（欄なし／未記入／対象外・見送り）の要約も返す。"""
     report: dict[str, Any] = {
         "manifest": None,
+        "active_profiles": [],
         "missing": [],
         "blank": [],
         "skipped": [],
@@ -630,6 +631,7 @@ def _profile_audit(
     for profile in manifest.profiles:
         if not nfm.profile_active(selected, profile):
             continue
+        report["active_profiles"].append(profile.id)
         note = _source_note(profile.source)
         matched = _match_note(profile)
         if config.state == "ok" and config.text is not None:
@@ -780,6 +782,37 @@ def _work_migrate_findings(work: Path) -> list[Finding]:
     return []
 
 
+def inspect_format(
+    work: Path, reads: dict[str, FileRead], *, catalog_root: Path | None = None
+) -> tuple[list[Finding], list[str], dict[str, Any]]:
+    """現行化と版診断に共通する書式だけを確認する。作品一覧の再走査を含めない。"""
+    findings: list[Finding] = []
+    design_read = reads["design_specification.md"]
+    findings.extend(_config_findings(work, reads["config.md"]))
+    findings.extend(_character_findings(work, reads["character.md"]))
+    findings.extend(_meta_findings(reads["_meta.md"]))
+    findings.extend(_world_findings(reads["world.md"]))
+    findings.extend(_proposal_findings(reads["proposal.md"]))
+    findings.extend(_design_common_findings(design_read, reads["config.md"]))
+    selected = selected_relative_ids(reads["_meta.md"])
+    meta_read = reads["_meta.md"]
+    declined = (
+        meta_read.state == "ok"
+        and meta_read.text is not None
+        and CURRENTIZE_DECLINE.search(meta_read.text) is not None
+    )
+    profile_findings, profile_report = _profile_audit(
+        selected,
+        config=reads["config.md"],
+        design=design_read,
+        declined=declined,
+        catalog_root=catalog_root,
+    )
+    findings.extend(profile_findings)
+    findings.extend(_meta_yaml_findings(work))
+    return findings, selected, profile_report
+
+
 def audit_work(
     work: Path,
     *,
@@ -804,28 +837,8 @@ def audit_work(
             findings.append(Finding("unreadable_file", "confirm", name, f"{name} が UTF-8 として読めない"))
     findings.extend(_duplicate_findings(work, novels_root))
     findings.extend(_work_migrate_findings(work))
-    findings.extend(_config_findings(work, reads["config.md"]))
-    findings.extend(_character_findings(work, reads["character.md"]))
-    findings.extend(_meta_findings(reads["_meta.md"]))
-    findings.extend(_world_findings(reads["world.md"]))
-    findings.extend(_proposal_findings(reads["proposal.md"]))
-    findings.extend(_design_common_findings(design_read, reads["config.md"]))
-    selected = selected_relative_ids(reads["_meta.md"])
-    meta_read = reads["_meta.md"]
-    declined = (
-        meta_read.state == "ok"
-        and meta_read.text is not None
-        and CURRENTIZE_DECLINE.search(meta_read.text) is not None
-    )
-    profile_findings, profile_report = _profile_audit(
-        selected,
-        config=reads["config.md"],
-        design=design_read,
-        declined=declined,
-        catalog_root=catalog_root,
-    )
-    findings.extend(profile_findings)
-    findings.extend(_meta_yaml_findings(work))
+    common, selected, profile_report = inspect_format(work, reads, catalog_root=catalog_root)
+    findings.extend(common)
     findings.extend(schedule["findings"])
     if design_read.state == "ok":
         findings.extend(_story_sync_findings(work, schedule))

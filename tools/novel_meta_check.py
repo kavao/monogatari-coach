@@ -601,7 +601,7 @@ def init_text() -> str:
     return text
 
 
-def create_initial_meta(work: Path) -> tuple[Path, str]:
+def create_initial_meta(work: Path, *, creation_version: str | None = None) -> tuple[Path, str]:
     """`_meta.md` が無ければ init の形で作る。あれば（作る途中で別の処理が作った場合も）書き換えない。
 
     戻り値の状態は ``created`` / ``exists``。
@@ -613,6 +613,10 @@ def create_initial_meta(work: Path) -> tuple[Path, str]:
         return path, "exists"
     work.mkdir(parents=True, exist_ok=True)
     body = init_text()
+    if creation_version is not None:
+        from work_format import put_record
+
+        body = put_record(body, {"作成時の版": creation_version})
     fd: int | None = None
     try:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
