@@ -334,6 +334,11 @@ rules:
       「たまま」を含む段落が段落数の 40% を超えている。
       持続は要所に残し、ほかは動作の区切りへ戻す
 
+  # METRON OFF の参考検査。自動修正なし。
+  - {id: paragraph_length_stats, level: info}
+  - {id: paragraph_too_long, level: warning, message: 仕上げで段落を分ける}
+  - {id: writer_slips, level: info}
+
   # ── I. 段落末の引き型（計画 20261208 Phase 4）────────────────
   # patterns が空。Python 側が地の文の段落末だけを数える。台詞行は除外。
   # 閾値は章（ファイル）単位 25% 超で warning。それ以外は件数と比率を info（0件含む。仕上げの20%判定用）。地の文が無いファイルは出さない。--strict には入れない。
@@ -347,7 +352,18 @@ rules:
 # ────────────────────────────────────────────
 # プロファイル（--profile で選択）
 # ────────────────────────────────────────────
+paragraph_length:
+  guide_chars: 250
+  guide_sentences: 4
+  warning_chars: 400
+  warning_sentences: 10
+honorific_allowlist: []
+
 profiles:
+  layout:
+    rules: [paragraph_length_stats, paragraph_too_long]
+  slips:
+    rules: [writer_slips]
   default:
     description: "通常の清書後 lint（ルール A + B + C）"
     rules:

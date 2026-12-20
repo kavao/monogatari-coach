@@ -198,3 +198,36 @@ def test_no_chain_advisory_skips_short_text_and_merges() -> None:
     merged = merge_metrics([metrics, metrics], label="合計")
     assert merged["no_chain_sentence_count"] == 0
     assert merged["no_chain_sentence_rate"] == 0.0
+
+
+def test_scoped_exception(tmp_path, monkeypatch, capsys):
+    from novel_punctuation_metrics import main
+
+    work = tmp_path / "novels" / "001_demo"
+    folder = work / "_novel_text"
+    folder.mkdir(parents=True)
+    chapter = folder / "novel_text01.md"
+    chapter.write_text("---\ntitle: x\n---\n" + _pad_narration("　朝の光は、白い。身体は、軽い。"), encoding="utf8")
+    args = ["metrics", str(chapter), "--repo-root", str(tmp_path), "--gate", "--json"]
+    monkeypatch.setattr(sys, "argv", args)
+    assert main() == 1
+    result = json.loads(capsys.readouterr().out)
+    record = dict(path=result["files"][0]["path"], sha256=result["gate"]["sha256"],
+                  line=4, reviewer="agent", reason="動作の間を残す", comparison="結合すると間が失われる")
+    evidence = tmp_path / "decision.json"
+    args.extend(["--exception-file", str(evidence)])
+    for change in ({"line": 0}, {"line": 2}, {"reason": " "}, {"comparison": ""}, {"path": "other.md"}):
+        evidence.write_text(json.dumps(record | change), encoding="utf8")
+        assert main() == 1
+        assert json.loads(capsys.readouterr().out)["gate"]["decision"] == "rejected_exception"
+    evidence.write_text(json.dumps(record), encoding="utf8")
+    assert main() == 0
+    gate = json.loads(capsys.readouterr().out)["gate"]
+    assert gate["status"] == "fail" and gate["fail_count"] == 1
+    assert gate["decision"] == "accepted_exception" and gate["exception"] == record
+    config = work / "config.md"
+    config.write_text("## 基本情報\n| 項目 | 値 |\n| --- | --- |\n| METRON | ON |\n", encoding="utf8")
+    assert main() == 1
+    config.write_text("## 基本情報\n| 項目 | 値 |\n| --- | --- |\n| METRON | OFF |\n", encoding="utf8")
+    chapter.write_bytes(chapter.read_bytes() + b"\n")
+    assert main() == 1

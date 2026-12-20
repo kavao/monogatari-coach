@@ -71,6 +71,9 @@ NEGATION_STATEFUL_RULES = frozenset(
     }
 )
 HOOK_STATEFUL_RULES = frozenset({"hook_paragraph_end"})
+# 章をまたいで同一表現の重複を info で返す汎用ルール。語彙と文脈は YAML 側で定義する。
+DETACH_SOUND_RULE = "detach_sound_repeat"
+DETACH_STATEFUL_RULES = frozenset({DETACH_SOUND_RULE})
 # ファイル内の地の文で、否定文末の比率がこれを超えたら warning（計画 Phase 3）
 NEGATION_END_RATIO = 0.15
 # 「たまま」を含む段落の比率がこれを超えたら warning
@@ -165,6 +168,7 @@ class RuleDef:
     patterns: list[re.Pattern[str]]
     message: str
     raw_patterns: list[str] = field(default_factory=list)
+    context_pattern: re.Pattern[str] | None = None
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -268,7 +272,16 @@ def build_all_rules(config: dict[str, Any]) -> dict[str, RuleDef]:
         level = str(rule.get("level") or "warning").lower()
         msg = str(rule.get("message") or "")
         compiled = [_compile(p) for p in raw]
-        all_rules[rid] = RuleDef(id=rid, level=level, patterns=compiled, message=msg, raw_patterns=raw)
+        raw_ctx = rule.get("context_pattern")
+        ctx_compiled = _compile(str(raw_ctx)) if raw_ctx else None
+        all_rules[rid] = RuleDef(
+            id=rid,
+            level=level,
+            patterns=compiled,
+            message=msg,
+            raw_patterns=raw,
+            context_pattern=ctx_compiled,
+        )
 
     return all_rules
 
@@ -391,9 +404,89 @@ def _check_paragraph_indent(
     return issues
 
 
+def _body_lines(lines, skip_patterns, allowlist):
+    """非本文を空行に置き換え、行番号を保つ。"""
+    text = re.sub(r"<!--.*?-->", lambda m: "\n" * m[0].count("\n"), "\n".join(lines), flags=re.S)
+    body = text.split("\n")
+    if (body[0].lstrip("\ufeff").strip() == "---" and "---" in body[1:]
+            and any(re.match(r"^[\w-]+:", s) for s in body[1:body.index("---", 1)])):
+        end = body.index("---", 1) + 1
+        body[:end] = [""] * end
+    fence = ""
+    for i, line in enumerate(body):
+        if fence:
+            if line.strip().startswith(fence):
+                fence = ""
+        elif line.strip().startswith(("\x60\x60\x60", "~~~")):
+            fence = line.strip()[:3]
+        elif _usable_line(line, skip_patterns, allowlist) and not re.match(
+            r"^\s*(?:[*+-]\s|\d+[.)]\s|---|___|\*\*\*|!\[)", line
+        ):
+            continue
+        body[i] = ""
+    return body
+
+
+def _check_paragraph_length(lines, limits, rules, rel_path):
+    issues = []
+    count = long_chars = long_sentences = 0
+    maximum = (0, 0, 0)
+    for number, raw in enumerate(lines, 1):
+        line = raw.strip()
+        if not line or is_dialogue_line(line):
+            continue
+        chars = len(line)
+        # 段落長の基準値は句点で測定。疑問符・感嘆符は加算しない。
+        sentences = line.count("。")
+        count += 1
+        long_chars += chars > limits["guide_chars"]
+        long_sentences += sentences > limits["guide_sentences"]
+        if chars > maximum[0]:
+            maximum = chars, sentences, number
+        if (rule := rules.get("paragraph_too_long")) and (
+            chars > limits["warning_chars"] or sentences > limits["warning_sentences"]
+        ):
+            issues.append(Issue(rule.level, rule.id, rule.message, rel_path, number,
+                                f"{chars}字・{sentences}文"))
+    if count and (rule := rules.get("paragraph_length_stats")):
+        chars, sentences, number = maximum
+        summary = (f"{limits['guide_chars']}字超 {long_chars}/{count}（{long_chars/count:.1%}）、"
+                   f"{limits['guide_sentences']}文超 {long_sentences}、最大 L{number}（{chars}字・{sentences}文）")
+        issues.append(Issue(rule.level, rule.id, summary, rel_path, number, f"地の文{count}段落"))
+    return issues
+
+
+def _check_writer_slips(lines, rule, config, rel_path, work):
+    from metron.writer_slips import detect_slip_locations, is_third_person
+
+    third = False
+    if work:
+        try:
+            third = is_third_person((work / "config.md").read_text(encoding="utf-8"))
+        except (OSError, UnicodeError):
+            pass
+    allowed = config.get("honorific_allowlist") or []
+    if not isinstance(allowed, list) or not all(isinstance(item, str) for item in allowed):
+        raise ValueError("honorific_allowlist は呼称のリストで指定してください")
+    leak = build_all_rules(config).get("author_note_leak")
+    issues = []
+    for group, number, label in detect_slip_locations("\n".join(lines), third_person=third):
+        kind, _, word = group.partition(":")
+        if kind == "honorific" and word in allowed:
+            continue
+        if kind == "leak" and leak and leak.level == "error" and any(
+            word in m[0] or m[0] in word
+            for pattern in leak.patterns for m in pattern.finditer(lines[number - 1])
+        ):
+            continue
+        issues.append(Issue(rule.level, rule.id, label, rel_path, number, kind))
+    return issues
+
+
 def lint_file(
     path: Path,
     *,
+    config: dict[str, Any] | None = None,
     active_rules: list[RuleDef],
     skip_patterns: list[re.Pattern[str]],
     allowlist: list[re.Pattern[str]],
@@ -420,11 +513,22 @@ def lint_file(
              for number, line in enumerate(text.splitlines(), start=1)]
     notice = load_notice_definition(work_dir_for(path))
 
-    # paragraph_indent / padding_repeated_phrase / 否定系 / 段落末引き型は stateful
+    selected = {r.id: r for r in active_rules}
+    extra = {"paragraph_length_stats", "paragraph_too_long", "writer_slips"}
+    if config and extra.intersection(selected):
+        body = _body_lines(lines, skip_patterns, allowlist)
+        if "paragraph_length_stats" in selected or "paragraph_too_long" in selected:
+            issues.extend(_check_paragraph_length(body, config["paragraph_length"], selected, rel_path))
+        if "writer_slips" in selected:
+            issues.extend(_check_writer_slips(body, selected["writer_slips"], config, rel_path, work_dir_for(path)))
+
+    # paragraph_indent / padding_repeated_phrase / 否定系 / 段落末引き型 / 離脱音重複は stateful
     stateful = (
         {"paragraph_indent", "padding_repeated_phrase"}
         | NEGATION_STATEFUL_RULES
+        | extra
         | HOOK_STATEFUL_RULES
+        | DETACH_STATEFUL_RULES
     )
     regex_rules = [r for r in active_rules if r.id not in stateful]
     indent_rule = next((r for r in active_rules if r.id == "paragraph_indent"), None)
@@ -737,6 +841,61 @@ def _check_hook_paragraph_end(
     ]
 
 
+def _check_detach_sound_repeat(
+    pairs: list[tuple[Path, str]],
+    rule: RuleDef,
+    skip_patterns: list[re.Pattern[str]],
+    allowlist: list[re.Pattern[str]],
+) -> list[Issue]:
+    """YAML の patterns / context_pattern を使い、章をまたぐ同一表現の重複を info で返す。"""
+    if not rule.patterns:
+        return []
+    occurrences: dict[str, list[tuple[str, int, str]]] = {}
+    for abs_path, rel_path in pairs:
+        text = abs_path.read_text(encoding="utf-8")
+        lines = text.splitlines()
+        for lineno, raw_line in enumerate(lines, start=1):
+            if should_skip_line(raw_line, skip_patterns):
+                continue
+            if allowlist_suppresses(raw_line, allowlist):
+                continue
+            if is_dialogue_line(raw_line):
+                continue
+            if rule.context_pattern is not None and not rule.context_pattern.search(raw_line):
+                continue
+            seen_in_line: set[str] = set()
+            for pat in rule.patterns:
+                for m in pat.finditer(raw_line):
+                    term = m.group(0)
+                    if term in seen_in_line:
+                        continue
+                    seen_in_line.add(term)
+                    occurrences.setdefault(term, []).append(
+                        (rel_path, lineno, raw_line.strip())
+                    )
+
+    issues: list[Issue] = []
+    for term, hits in occurrences.items():
+        if len(hits) < 2:
+            continue
+        locations = "、".join(f"{Path(rel).name}:{ln}" for rel, ln, _ in hits)
+        first_rel, first_line, _ = hits[0]
+        issues.append(
+            Issue(
+                level="info",
+                rule_id=rule.id,
+                message=(
+                    f"「{term}」が {len(hits)} 回重複（{locations}）。"
+                    f"{rule.message}" if rule.message else f"「{term}」が {len(hits)} 回重複（{locations}）。"
+                ),
+                file=first_rel,
+                line=first_line,
+                matched=f"{term}×{len(hits)}",
+            )
+        )
+    return issues
+
+
 def _check_repeated_phrases(
     lines: list[str],
     rule: RuleDef,
@@ -962,6 +1121,18 @@ def run_lint(
     # 設定読み込み
     config, config_sources = resolve_config(root, novel_dir)
 
+    # 旧作業用 YAML に新プロファイルがない場合も、既存プロファイルは変更しない。
+    if profile in {"layout", "slips"} and profile not in config.get("profiles", {}) and not os.environ.get(ENV_RULES):
+        standard = root / DEFAULT_RULES
+        base = load_yaml(standard)
+        spec = base["profiles"][profile]
+        config.setdefault("profiles", {})[profile] = spec
+        rules = config.setdefault("rules", [])
+        configured = {r.get("id") for r in rules}
+        rules.extend(r for r in base["rules"] if r["id"] in spec["rules"] and r["id"] not in configured)
+        config["paragraph_length"] = {**base["paragraph_length"], **config.get("paragraph_length", {})}
+        config_sources.append(str(standard))
+
     # デフォルト設定
     defaults = config.get("defaults") or {}
     target_globs: list[str] = [str(g) for g in (defaults.get("target_globs") or ["_novel_text/novel_text*.md"])]
@@ -978,6 +1149,14 @@ def run_lint(
     except KeyError as e:
         raise KeyError(str(e)) from e
 
+    if {"paragraph_length_stats", "paragraph_too_long"}.intersection(active_ids):
+        limits = config.get("paragraph_length")
+        if not isinstance(limits, dict):
+            raise ValueError("layout には YAML の paragraph_length が必要です")
+        for key in ("guide_chars", "guide_sentences", "warning_chars", "warning_sentences"):
+            if type(limits.get(key)) is not int or limits[key] < 0:
+                raise ValueError(f"paragraph_length.{key} に0以上の整数を指定してください")
+
     active_rules: list[RuleDef] = []
     for rid in active_ids:
         rule = all_rules.get(rid)
@@ -990,6 +1169,7 @@ def run_lint(
             patterns=rule.patterns,
             message=rule.message,
             raw_patterns=rule.raw_patterns,
+            context_pattern=rule.context_pattern,
         )
         active_rules.append(r)
 
@@ -1003,11 +1183,18 @@ def run_lint(
             lint_file(
                 abs_path,
                 active_rules=active_rules,
+                config=config,
                 skip_patterns=skip_patterns,
                 allowlist=allowlist,
                 rel_path=rel,
                 allowed_repeats=allowed_repeats,
             )
+        )
+
+    detach_rule = next((r for r in active_rules if r.id == DETACH_SOUND_RULE), None)
+    if detach_rule is not None:
+        all_issues.extend(
+            _check_detach_sound_repeat(pairs, detach_rule, skip_patterns, allowlist)
         )
 
     errors = [i for i in all_issues if i.level == "error"]
@@ -1159,6 +1346,8 @@ def main(argv: list[str] | None = None) -> int:
         except (OSError, ValueError, yaml.YAMLError) as exc:
             parser.error(str(exc))
 
+    if (args.fix or args.fix_dry_run) and args.profile in {"layout", "slips"}:
+        parser.error("layout / slips は検出専用です")
     if args.fix or args.fix_dry_run:
         try:
             fix_result = run_fix(

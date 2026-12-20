@@ -21,9 +21,16 @@ targets: ["*"]
 | 執筆直後（検出のみ） | `--profile grammar` | warning のみなら 0 |
 | 清書前の総合チェック | `--profile full` | warning のみなら 0。`author_note_leak` の error は 1 |
 | 清書前（否定だけ） | `--profile negation` | warning のみなら 0。`author_note_leak` の error は 1 |
+| OFF の起草後・仕上げ | `--profile layout` | 地の文の長さと句点数を集計。仕上げで警告ごとに分割を検討し、演出上維持する場合は理由を記録 |
+| OFF の起草後・清書前後 | `--profile slips` | 指示の漏れ、文の二重書き、敬称、三人称指定時の視点の崩れを info で報告 |
+| OFF の清書前後 | `--profile padding` | 反復などの候補を報告 |
 | 仕上げの段落末 | `--profile hook` | warning のみなら 0。地の文がある章は 0件でも件数と比率を info。25% 超は warning。散らし判断は 20% 超。`--strict` には入れない |
 | 清書完了ゲート | `--strict`（既定 `default`） | 0 でなければ未完了 |
 | CI・`novel_project_check.py` 統合 | `--require-text-lint` | error または warning で 1 |
+
+`--strict` 単独で確認するのは既定の章・作者メタ表現、三点リーダー、台詞末の句点です。grammar、否定表現、段落長、段落末、反復、敬称や視点は保証しません。清書では先に `--profile full` で制作指示の混入も確認します。layout と slips は検出専用で、`--fix` や `--strict` を付けずに使います。
+
+作品直下の `novel_text_rewrite_rules.yaml` に `honorific_allowlist: ["麗子さん"]` と書くと、その呼称だけを敬称検査から除外できます。段落長の基準は標準 YAML の `paragraph_length` を参照し、作品ごとの変更は作者の指定時だけ行います。
 
 ## 実行コマンド
 

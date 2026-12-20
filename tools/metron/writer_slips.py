@@ -106,6 +106,16 @@ def _grouped_slips(text: str, *, intent: str, third_person: bool) -> list[tuple[
     return found
 
 
+def detect_slip_locations(text: str, *, third_person: bool = False) -> list[tuple[str, int, str]]:
+    """章 lint 用。会話除去前後の位置をそれぞれ行番号に戻す。"""
+    clean = _COMMENT_RE.sub(lambda m: "\n" * m[0].count("\n"), text)
+    narration = _DIALOGUE_RE.sub("", clean)
+    return [
+        (group, (clean if source == "clean" else narration).count("\n", 0, start) + 1, label)
+        for group, source, start, _, label in _grouped_slips(clean, intent="", third_person=third_person)
+    ]
+
+
 def detect_slips(text: str, *, intent: str = "", third_person: bool = False) -> list[str]:
     """崩れの印を「種類: 抜粋」の形で返す。無ければ空。"""
 

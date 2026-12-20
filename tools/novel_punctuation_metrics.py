@@ -15,6 +15,7 @@ _workingspace/plans/20261114_model-adaptive-writing-support.md §12 R2・§14.4�
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import statistics
@@ -201,8 +202,10 @@ def _novel_key(path: Path, repo_root: Path) -> str:
 
 
 def measure_file(path: Path, repo_root: Path) -> dict[str, Any]:
-    text = path.read_text(encoding="utf-8")
+    raw = path.read_bytes()
+    text = raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
     metrics = measure_text(text)
+    metrics["_sha256"] = hashlib.sha256(raw).hexdigest()
     try:
         rel = path.relative_to(repo_root).as_posix()
     except ValueError:
@@ -435,6 +438,40 @@ def _print_no_chain(rows: list[dict[str, Any]]) -> None:
         print(f"  advise: {row['label'] or '（無題）'} {_fmt_pct(row['no_chain_sentence_rate'])}｜{row['reason']}")
 
 
+def _check_exception(record_path: Path, target: Path, row: dict[str, Any]) -> dict[str, Any]:
+    """演出の採否は読み比べで決める。ここでは版・対象・判断記録を検証する。"""
+    from inspection_flags import InspectionFlag, load_inspection_flags
+
+    if target.parent.name != "_novel_text" or not target.match("novel_text*.md"):
+        raise ValueError("例外は _novel_text/novel_text*.md に限定します")
+    flags = load_inspection_flags(target.parent.parent / "config.md")
+    if flags.metron != InspectionFlag.OFF or flags.chronos != InspectionFlag.OFF:
+        raise ValueError("例外は METRON / CHRONOS OFF 専用です")
+    record = json.loads(record_path.read_text(encoding="utf-8-sig"))
+    if not isinstance(record, dict) or record.get("path") != row["path"] or record.get("sha256") != row["_sha256"]:
+        raise ValueError("例外記録の対象ファイルまたは版が一致しません")
+    for key in ("reason", "comparison", "reviewer"):
+        if not isinstance(record.get(key), str) or not record[key].strip():
+            raise ValueError(f"例外記録に {key} が必要です")
+    raw = target.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != row["_sha256"]:
+        raise ValueError("検査中に対象の版が変わりました")
+    from chapter_status import status_line_numbers
+
+    text = raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+    lines = text.splitlines()
+    front_lines = len(lines) - len(strip_yaml_front_matter(text).splitlines())
+    number = record.get("line")
+    if (
+        type(number) is not int
+        or not front_lines < number <= len(lines)
+        or number in status_line_numbers(text)
+        or not extract_body(lines[number - 1]).strip()
+    ):
+        raise ValueError("line に本文の行番号を指定してください")
+    return {key: record[key] for key in ("path", "sha256", "line", "reason", "comparison", "reviewer")}
+
+
 def main() -> int:
     from console_io import configure_stdio_utf8
 
@@ -474,7 +511,10 @@ def main() -> int:
         default=None,
         help="リポジトリルート（未指定時は本スクリプトの親の親）",
     )
+    parser.add_argument("--exception-file", type=Path, help="OFF の単一稿に対する演出上の例外記録（JSON）")
     args = parser.parse_args()
+    if args.exception_file and (not args.gate or args.all or len(args.paths) != 1 or not args.paths[0].is_file()):
+        parser.error("--exception-file は --gate と単一の章ファイルを指定してください")
 
     script_dir = Path(__file__).resolve().parent
     repo_root = (args.repo_root or script_dir.parent).resolve()
@@ -519,6 +559,17 @@ def main() -> int:
 
     totals = merge_metrics(files, label="合計")
     gate_report = evaluate_gates(files) if args.gate else None
+    if gate_report and len(files) == 1:
+        gate_report["sha256"] = files[0]["_sha256"]
+    if args.exception_file and gate_report and gate_report["status"] == "fail":
+        try:
+            gate_report["exception"] = _check_exception(args.exception_file, targets[0], files[0])
+        except (OSError, ValueError) as exc:
+            print(f"例外を適用できません: {exc}", file=sys.stderr)
+            gate_report["decision"] = "rejected_exception"
+        else:
+            gate_report["decision"] = "accepted_exception"
+    blocked = bool(gate_report and gate_report["status"] == "fail" and "exception" not in gate_report)
     payload = {
         "files": [public_metrics(row) for row in files],
         "novels": [public_metrics(row) for row in novels],
@@ -530,7 +581,7 @@ def main() -> int:
 
     if args.json:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
-        if gate_report is not None and gate_report["status"] == "fail":
+        if blocked:
             return 1
         return 0
 
@@ -542,7 +593,10 @@ def main() -> int:
     _print_no_chain(files)
     if gate_report is not None:
         _print_gate(gate_report)
-        if gate_report["status"] == "fail":
+        if "exception" in gate_report:
+            decision = gate_report["exception"]
+            print(f"例外適用（判定は fail） L{decision['line']} {decision['reason']} / {decision['sha256']}")
+        if blocked:
             return 1
     return 0
 

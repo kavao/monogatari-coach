@@ -580,7 +580,20 @@ python tools/novel_meta_char_table.py check novels/NNN_作品名
 
 ユーザーが作品フォルダや `--all` を指定すると、Monogatari Coach は章ファイルを読み、指標表と要約を表示します。`--json` を付けると、比較や回帰用の JSON が標準出力に出ます。
 
-執筆の初稿・場面追記では、同じスクリプトに `--gate` を付けて合否を確認できます。地の文の読点密度が高く、かつ平均文長が短いときだけ終了コード 1 になります。片方だけの逸脱は通ります。閾値はスクリプト内の定数です。
+執筆の初稿・場面追記では、同じスクリプトに `--gate` を付けて合否を確認できます。地の文の読点密度が高く、かつ平均文長が短いとき、通常の判定では終了コード 1 になります。片方だけの逸脱は通ります。閾値はスクリプト内の定数です。
+
+<a id="punctuation-exception"></a>
+
+**演出のために句点を残す場合**　METRON と CHRONOS が OFF の作品で、文をつなぐと動作が止まる瞬間や余韻が消える場合に限り、担当者が前後を読み比べて例外を記録します。通常の検査で短文が続いただけでは適用しません。
+
+```powershell
+uv run python tools/novel_punctuation_metrics.py novels/NNN_作品名/_novel_text/novel_text01.md --gate --json
+uv run python tools/novel_punctuation_metrics.py novels/NNN_作品名/_novel_text/novel_text01.md --gate --json --exception-file punctuation.json
+```
+
+2回目に渡す JSON には初回結果の `files[0].path` を `path`、`gate.sha256` を `sha256` として写し、本文の行番号 `line`（整数）、維持理由 `reason`、比較所見 `comparison`、判断者 `reviewer` を記入します。検査結果は `gate.status=fail` のまま、例外が適用されると `gate.decision=accepted_exception` で終了コードは 0 です。別の章や変更後の稿には転用できません。通常の合格に例外記録は不要です。
+
+セリフ内の句点は表示のみで、会話比率も合否に影響しません。沈黙や所作で伝える場面では、会話比率が低くても欠陥とは限りません。
 
 ```bash
 # 1作品（章別 + 要約）
@@ -982,8 +995,19 @@ uv run python tools/novel_text_rewrite_lint.py novels/NNN_作品名 --profile fu
 | 執筆直後 | `grammar --fix-dry-run` → `grammar --fix` → `grammar` | 誤打の機械校正（**清書の代わりではない**） |
 | 清書前 | `--profile full` | A〜E・スロップ・否定の総合チェック（hook は含まない） |
 | 清書前（否定だけ） | `--profile negation` | 否定文末比率・時制混在・制作指示混入 |
+| OFF の起草後・仕上げ | `--profile layout` | 地の文の長さと句点数を集計。仕上げで警告ごとに分割を検討し、演出上維持する場合は理由を記録 |
+| OFF の起草後・清書前後 | `--profile slips` | 指示の漏れ、文の二重書き、敬称、三人称指定時の視点の崩れを info で報告 |
+| OFF の清書前後 | `--profile padding` | 反復などの候補を報告 |
 | 仕上げ（段落末） | `--profile hook` | 地の文の段落末の引き型。25% 超は warning、件数と比率は info。散らし判断は 20% 超。`full` と `--strict` には入れない |
 | 清書後 | `--strict`（既定 `default`） | 清書完了ゲート |
+
+`--strict` 単独で確認するのは既定の章・作者メタ表現、三点リーダー、台詞末の句点です。grammar、否定表現、段落長、段落末、反復、敬称や視点は保証しません。清書では先に `--profile full` で制作指示の混入も確認します。layout と slips は検出専用で、`--fix` や `--strict` を付けずに使います。
+
+`layout` は地の文の1行を1段落として扱います。空行がなくても改行で区切り、両端の空白を除いて字数を測ります。文数には句点「。」だけを数え、「！」「？」は含めません。
+
+`MONOCRI_TEXT_REWRITE_RULES` で独自の YAML を指定すると、標準設定からの自動補完はありません。`layout` を使う場合は標準 YAML のプロファイル、対応するルール、`paragraph_length` の4項目をそろえてください。
+
+作品直下の `novel_text_rewrite_rules.yaml` に `honorific_allowlist: ["麗子さん"]` と書くと、その呼称だけを敬称検査から除外できます。段落長の基準は標準 YAML の `paragraph_length` を参照し、作品ごとの変更は作者の指定時だけ行います。
 
 ```bash
 # 0. 執筆直後 — 誤打・体裁を機械校正（profile grammar 必須）
