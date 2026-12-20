@@ -422,7 +422,8 @@ def test_per_episode_falls_back_when_the_history_cannot_be_read(tmp_path):
 
 def test_off_uses_the_chapter_target_and_holds_without_one(tmp_path):
     work = _novel(tmp_path, metron=False, text="# 第3章\n\n" + "あ" * 900 + "\n")
-    result = judge(work, 3, target=1000)
+    assert judge(work, 3, target=1000).status == "案なし"  # 許容帯内
+    result = judge(work, 3, required=1000)
     assert result.status == "案を出す" and result.scenes == []
     assert result.missing is not None and result.need_total == needed(result.missing)
     assert judge(work, 3).status == "保留"

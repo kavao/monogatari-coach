@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""起草の保存後、床（OFF は章の目標）に届かない章で、子エピソードの案を何件・どこへ出すかを計算する。
+"""起草の保存後、床（OFF は必須下限・明示調整の許容下限）に届かない章で、子エピソードの案を何件・どこへ出すかを計算する。
 
 計画 _workingspace/plans/20261216_friendly-sub-episode-proposal.md の D1・D3・D6（P1・P1.1）。
 
@@ -31,7 +31,7 @@ METRON ON の場面ごと:
   山は、Beat の直前の章項の注に「（章の山）」がある Beat（場面表で決めた山）。無いときだけ weight: heavy の
   最後の Beat にし、それが場面の最後の Beat なら確かめるよう注記する。
 
-METRON OFF の章: ``novel_length_judge.py`` と同じ章合計と目標（--target → 設計の分量目安）で同じ式。
+METRON OFF の章: ``novel_length_judge.py`` と同じ章合計と目標を使い、設計の目安だけなら提案しない。
 目標が無い・読めないときは保留。padding は章の本文ファイルで数える。Beat の欄は出さない。
 
 採否表（goal の ``triage.md`` と、評価ループの ``loop_*/triage_r*.md``）から、その章の子エピソードの行を、
@@ -343,6 +343,9 @@ class ChapterNeed:
     chapter_chars: int | None = None
     chapter_target: int | None = None
     chapter_target_source: str | None = None
+    chapter_status: str | None = None
+    coverage: str | None = None
+    length_reason: str | None = None
     missing: int | None = None
     ratio: float | None = None
     padding_lines: int | None = None
@@ -735,12 +738,17 @@ def _expand_chapter(work: Path, result: ChapterNeed, goal: int, increment: bool)
 
 def judge(work: Path, chapter: int, *, expand_to: int | None = None, add_chars: int | None = None,
           target: int | None = None, scene: str | None = None,
+          story_reason: str | None = None,
+          required: int | None = None, loop: Path | None = None, request: str | None = None,
           run: str | None = None, per_episode: int | None = None) -> ChapterNeed:
     import inspection_flags as iflags
     from work_paths import WorkPathError, iter_unit_ids
 
+    if story_reason is not None and (not story_reason.strip() or expand_to or add_chars or scene or run):
+        raise ValueError("物語上の不足は章全体で、増量依頼と分けて指定してください")
     expansion = expand_to if expand_to is not None else add_chars
     if expansion is not None and (expansion <= 0 or scene or run or target is not None
+                                  or required is not None or loop or request
                                   or (expand_to is not None and add_chars is not None)):
         raise ValueError("章の増量は正の字数を一つだけ指定してください")
     flags = iflags.load_inspection_flags(work / "config.md")
@@ -800,11 +808,17 @@ def judge(work: Path, chapter: int, *, expand_to: int | None = None, add_chars: 
     elif not metron:
         from novel_length_judge import chapter_text_files, judge_chapter
 
-        length = judge_chapter(work, chapter, target=target)
+        length = judge_chapter(work, chapter, target=target, required=required, loop=loop, request=request)
+        result.chapter_status, result.coverage = length.target_status, length.coverage
+        result.length_reason = length.reason
         result.chapter_chars = length.chars
         result.chapter_target, result.chapter_target_source = length.target, length.target_source
         if not length.target or length.target <= 0:
             result.reason = f"章の目標が無い・読めない（{length.target_source}）"
+        elif length.target_source == "設計の分量目安" or length.complete:
+            result.missing, result.ratio = shortage(length.target, length.chars)
+            result.status = STATUS_NONE
+            result.reason = length.reason + "。分量由来の案なし"
         else:
             result.missing, result.ratio = shortage(length.target, length.chars)
             if needs_padding(result.ratio, ending_rush=False) and result.missing:
@@ -819,6 +833,13 @@ def judge(work: Path, chapter: int, *, expand_to: int | None = None, add_chars: 
                     result.need_total = needed(result.missing, result.per_episode)
                     result.presented = presented_total(result.need_total)
                     result.over_cap = max(0, result.need_total - SUB_EPISODE_MAX_PRESENTED)
+
+    # 描写だけでは伝わらない行動の不足。字数から件数を算出しない。
+    if story_reason and not result.errors and result.coverage in (None, "不要", "ok"):
+        if result.status == STATUS_NONE or (not metron and result.chapter_target_source == "なし"):
+            result.status = STATUS_PROPOSE
+            result.reason = "人物の行動が必要: " + story_reason.strip()
+            result.need_total = result.presented = 1
 
     # 採否表の状態で止める（D1 の「足さない」、D6 の回数、未返答が先）。
     if result.status == STATUS_PROPOSE:
@@ -896,6 +917,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("novel", help="作品フォルダ（novels/NNN_作品名）")
     parser.add_argument("--chapter", type=int, required=True, help="章番号")
     targets = parser.add_mutually_exclusive_group()
+    parser.add_argument("--loop", type=Path)
+    parser.add_argument("--request")
+    parser.add_argument("--story-reason", help="描写の改善だけでは伝わらず、人物の行動が必要な理由")
+    targets.add_argument("--required", type=int)
     targets.add_argument("--target", type=int, help="METRON OFF の章の目標字数（明示）")
     targets.add_argument("--expand-to", type=int, help="既稿を増やす仕上がり字数（章全体）")
     targets.add_argument("--add-chars", type=int, help="既稿に足す字数（初回のみ。再開は --expand-to）")
@@ -917,8 +942,10 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     try:
         result = judge(work, args.chapter, target=args.target, scene=args.scene, run=args.run,
+                       required=args.required, loop=args.loop, request=args.request,
+                       story_reason=args.story_reason,
                        per_episode=args.per_episode, expand_to=args.expand_to, add_chars=args.add_chars)
-    except FileNotFoundError as error:
+    except (OSError, ValueError) as error:
         print(str(error), file=sys.stderr)
         return 1
     if args.json:

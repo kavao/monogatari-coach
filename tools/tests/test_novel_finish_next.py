@@ -46,7 +46,8 @@ def test_partial_approval_then_rejected_rejudges(work):
     put(triage, header + adopted + "| 保留（子エピソード） | 第3章 提案1-2 | 釘 | |\n")
     assert finish.decide(work, 3, 1000)["status"] == "wait"
     put(triage, header + adopted + "| 却下（子エピソード） | 第3章 提案1-2 | 釘 | |\n")
-    assert finish.decide(work, 3, 1000)["status"] == "propose"
+    assert finish.decide(work, 3, 1000)["status"] != "propose"
+    assert finish.decide(work, 3, 1200)["status"] == "propose"
 
 
 def test_one_off_addition_does_not_reopen_the_old_target(work):
@@ -97,10 +98,11 @@ def test_decline_reopen_and_two_round_limit(work):
     put(triage, header + decline)
     assert finish.decide(work, 3, 1000)["next_step"] == "評価2"
     put(triage, header + decline + "| 再提案（子エピソード） | 第3章 | | |\n")
-    assert finish.decide(work, 3, 1000)["status"] == "propose"
+    assert finish.decide(work, 3, 1000)["status"] != "propose"
+    assert finish.decide(work, 3, 1200)["status"] == "propose"
     put(triage, header + "| 却下（子エピソード） | 第3章 提案1-1 | 布 | |\n"
         + "| 却下（子エピソード） | 第3章 提案2-1 | 釘 | |\n")
-    result = finish.decide(work, 3, 1000)
+    result = finish.decide(work, 3, 1200)
     assert result["next_step"] == "評価2"
     assert "上限" in result["reason"]
 
@@ -144,3 +146,13 @@ def test_interrupted_approval_is_resumed(work, stage, expected):
     put(p.parent / "triage_r1.md", "| 区分 | どこ | 内容 | メモ |\n| --- | --- | --- | --- |\n"
         + f"| 承認（子エピソード） | 第3章 提案1-1 | 布 | [段] {stage} |\n")
     assert expected in finish.decide(work, 3)["next_step"]
+
+def test_finish_recovers_required_length(work):
+    from novel_length_judge import judge_chapter
+    path = loop(work, step="追加後の再判定")
+    put(work / "design_specification.md", "### 第3章\n**分量目安**：1000字")
+    judge_chapter(work, 3, loop=path, request="minimum", begin=True, required=1200)
+    result = finish.decide(work, 3)
+    assert result["request"] == "minimum"
+    assert result["status"] == "propose"
+    assert result["need"]["chapter_target_source"] == "今回の必須字数"

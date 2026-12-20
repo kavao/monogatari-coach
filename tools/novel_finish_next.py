@@ -10,7 +10,7 @@ from pathlib import Path
 
 import novel_pending_work as pending
 import novel_sub_episode_need as need
-from novel_length_judge import chapter_text_files
+from novel_length_judge import chapter_text_files, latest_record
 from work_paths import WorkPathError, iter_unit_ids, resolve_unit
 
 
@@ -76,8 +76,11 @@ def decide(work: Path, chapter: int, target: int | None = None) -> dict:
             item = loops[0]
             result.update(status="wait" if item.kind == "handoff" else "resume", next_step=item.next_step,
                           reason=item.detail, source=[i.source for i in loops])
+            loop_path = work / item.source
+            record = latest_record(loop_path, chapter) if loop_path.name == "loop.md" else None
+            if record:
+                result.update(loop=item.source, request=record["request"])
             if item.next_step == "追加後の再判定":
-                loop_path = work / item.source
                 values = pending._headers(loop_path.read_text(encoding="utf-8"))
                 saved_goal = values.get("増量目標字数")
                 evaluated = (loop_path.parent / "triage_r2.md").is_file() or values.get("評価2実施済み") == "はい"
@@ -96,6 +99,8 @@ def decide(work: Path, chapter: int, target: int | None = None) -> dict:
                     return result
                 if saved_goal is not None:
                     judgement = need.judge(work, chapter, expand_to=int(saved_goal))
+                elif record:
+                    judgement = need.judge(work, chapter, loop=loop_path, request=record["request"])
                 else:
                     judgement = need.judge(work, chapter, target=target)
                 result["need"] = asdict(judgement)
@@ -106,6 +111,9 @@ def decide(work: Path, chapter: int, target: int | None = None) -> dict:
                                   reason=f"未返答の子エピソードの案が {judgement.triage.held} 件ある（返答が先）")
                 elif saved_goal is not None and judgement.status == need.STATUS_HOLD:
                     result.update(status="wait", next_step="増量前の版を確認", reason=judgement.reason)
+                elif judgement.coverage in ("要確認", "missing", "補修後確認", "報告"):
+                    result.update(status="wait" if judgement.coverage == "報告" else "resume",
+                                  next_step=judgement.coverage, reason=judgement.length_reason)
                 elif judgement.status == need.STATUS_PROPOSE:
                     result.update(status="propose", next_step="子エピソードを提案", reason=judgement.reason)
                 else:
