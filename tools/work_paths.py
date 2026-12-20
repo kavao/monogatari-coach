@@ -39,10 +39,12 @@ DIR_KIND_ROOTS: dict[str, tuple[str, str]] = {
 # structure: 構造方針 rolled の抽選の記録（計画 _workingspace/plans/20261025_structure-theory-dosing.md）。
 # status_moves: 分割章で章末ステータスのブロックを移す記録（計画 _workingspace/plans/20261121_chapter-status-display.md）。
 # additions: 指示加筆のあとの同期の段の記録（計画 _workingspace/plans/20261121_metron-length-relaxation.md §10.4）。
+# character_preview: 本編起草前の人物プレビューの進行記録（計画 _workingspace/plans/20261221_friendly-character-preview.md）。
 NEW_ONLY_DIRS: dict[str, str] = {
     "structure": "_work/structure",
     "status_moves": "_work/status_moves",
     "additions": "_work/additions",
+    "character_preview": "_work/character_preview",
 }
 
 # まだ無い組（absent）を始める置き場。既定は新しい置き場。書き手のツールがまだ新しい置き場へ

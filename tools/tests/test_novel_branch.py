@@ -104,6 +104,7 @@ def test_dry_run_skeleton_text_default(novels: Path) -> None:
     assert "tag.zip" not in rels
     assert "_reader" in plan.empty_dirs
     assert any("METRON ON" in w for w in plan.warnings)
+    assert not any("CHARACTER_PREVIEW の設定値だけ継承" in w for w in plan.warnings)
     assert plan.create_meta_yaml is True
     assert any("_meta.yaml" in w and "--meta-only" in w for w in plan.warnings)
     assert not any("枝の表には足さない" in w for w in plan.warnings)
@@ -492,6 +493,39 @@ def test_trunk_record_failure_after_create_is_reported(novels: Path, monkeypatch
     assert (novels / "051a_元").is_dir()
     assert result["trunk_meta"].startswith("未記録")
     assert any("disk full" in w for w in result["warnings"])
+
+
+def test_character_preview_image_warns_settings_only(novels: Path) -> None:
+    trunk = _trunk(novels)
+    config = (trunk / "config.md").read_text(encoding="utf-8")
+    config += "| CHARACTER_PREVIEW | IMAGE |\n| CHARACTER_PREVIEW_SCOPE | MAIN |\n"
+    (trunk / "config.md").write_text(config, encoding="utf-8")
+    (trunk / "_work" / "character_preview").mkdir(parents=True, exist_ok=True)
+    (trunk / "_work" / "character_preview" / "state.json").write_text(
+        '{"schema_version": 1, "status": "tags_ready"}\n', encoding="utf-8"
+    )
+    plan = nb.build_fork_plan(trunk, novels_root=novels, reason="revision")
+    assert plan.flags["CHARACTER_PREVIEW"] == "IMAGE"
+    assert plan.flags["CHARACTER_PREVIEW_SCOPE"] == "MAIN"
+    assert any("CHARACTER_PREVIEW の設定値だけ継承" in w for w in plan.warnings)
+    assert not any(r.startswith("_work/character_preview") for r in _rels(plan))
+
+
+def test_character_preview_absent_does_not_pollute_flags(novels: Path) -> None:
+    trunk = _trunk(novels)
+    plan = nb.build_fork_plan(trunk, novels_root=novels, reason="revision")
+    assert "CHARACTER_PREVIEW" not in plan.flags
+    assert "CHARACTER_PREVIEW_SCOPE" not in plan.flags
+
+
+def test_character_preview_bad_config_raises_branch_error(novels: Path) -> None:
+    trunk = _trunk(novels)
+    config = (trunk / "config.md").read_text(encoding="utf-8")
+    config += "| CHARACTER_PREVIEW | BOGUS |\n"
+    (trunk / "config.md").write_text(config, encoding="utf-8")
+    with pytest.raises(nb.BranchError) as exc:
+        nb.build_fork_plan(trunk, novels_root=novels, reason="revision")
+    assert exc.value.code == "BAD_CONFIG"
 
 
 def test_insert_branch_record_legacy_meta() -> None:

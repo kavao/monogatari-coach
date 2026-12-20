@@ -17,6 +17,7 @@ Usage:
   - held_check: `保留（…）` のままメモに「承認」「却下」らしい語がある行（古い書式で返答済みかもしれない。元の判断を確かめる）
 - 作品の途中の作業
   - dialogue_flow: 全体の会話の見直しの `findings.md` で状態が `未完了` か `案待ち`
+  - character_preview: `CHARACTER_PREVIEW` が IMAGE / TAG で、確認完了・タグ作成済み（TAG）・明示スキップでないもの。記録が無ければ設定から未着手。読込エラーは errors（未着手にしない）
 
 読むのは novel-review-loop「採否表の行の記録」の区分と印だけで、メモの自由な語では判定しない。
 評価の作業フォルダは work_paths で新旧の置き場の全日付と、移行中の印がある日付を見る（前日以前も対象）。
@@ -47,6 +48,7 @@ KIND_LABEL = {
     "adopted_check": "採用・承認の記録を確かめる",
     "held_check": "返答済みかもしれない保留（元の判断を確かめる）",
     "dialogue_flow": "全体の会話の見直し",
+    "character_preview": "本編起草前の人物プレビュー",
 }
 
 _CHAPTER_RE = re.compile(r"第\s*([0-9０-９]+)\s*章")
@@ -358,8 +360,29 @@ def collect(work: Path) -> Result:
             collect_triage(triage, work, result)
         for findings in sorted(base.glob("dialogue_flow_*/findings.md")):
             collect_findings(findings, work, result)
+    collect_character_preview(work, result)
     result.chapter_items.sort(key=lambda item: (item.chapter is None, item.chapter or 0, item.source))
     return result
+
+
+def collect_character_preview(work: Path, result: Result) -> None:
+    from character_preview import pending_work_item  # noqa: PLC0415
+
+    item, error = pending_work_item(work)
+    if error:
+        result.errors.append(error)
+        return
+    if item is None:
+        return
+    result.work_items.append(
+        Item(
+            item["kind"],
+            None,
+            item["source"],
+            item.get("next_step", ""),
+            item.get("detail", ""),
+        )
+    )
 
 
 def render(result: Result) -> str:

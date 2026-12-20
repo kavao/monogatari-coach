@@ -42,6 +42,7 @@ globs: ["**/*"]
 | 古い形式の作品を今の形にして、基本設計のフォーマットに準拠する | `novel-project-readiness`「既存作の現行化」。見本は実効パス（自己完結の作業葉、無ければ標準）。番号重複は先に `novel-code-allocate`。枝が要るなら `novel-revision-branch`。契約の欠けがあれば本文の前に Gate B を入れるか確認（自動では再実施しない） |
 | 時期が過ぎた・状況が変わった作品を改訂版として分岐する、比較用に分岐する、元と枝を比べる | `novel-revision-branch`（親は残し兄弟に切る。無印でも `051a_` からでも可。dry-run で範囲を見せて止まる。Gate B は再実施しない。契約が無ければ執筆前に入れるか確認） |
 | 既存の章を「再起草」「出来事を保って演出から書き直す」 | `novel-revision-branch`、`novel-project-readiness`、`novel-text-file-output` の再起草（比較用の枝で旧稿を残す） |
+| 本編起草前に登場人物の姿・タグを確認する | `character-preview`（Gate A∧B のあと、初稿の前。章の途中作業が先。OFF・既稿は通常の執筆前確認） |
 | 小説本文を書き、追記し、清書する | `novel-project-readiness`、`novel-text-file-output`、必要に応じ `novel-refinement-output` |
 | 本文を「清書して」「冗長を減らして」と頼まれる | 入口で読む。Friendly の「清書して」は `friendly-entry`（評価ループ）。Native と「清書だけ」「冗長を減らして」は `novel-refinement-output`（引き締め清書。会話の自然化が未実施なら先に通す） |
 | 本文の会話を「自然な日本語に」と頼まれる | `novel-refinement-output`（会話の自然化。清書ではない。章項の口語化ではない。全章なら全体の会話の見直し） |

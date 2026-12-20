@@ -79,8 +79,41 @@ def decision_label(value: InspectionFlag | str | None, *, name: str = "METRON") 
     if value is None:
         if name == "CHRONOS":
             return f"休止中・既定 {DEFAULT_NEW_CHRONOS.value}"
+        if name == "CHARACTER_PREVIEW":
+            return "未応答・既定 OFF"
         return f"未応答・既定 {DEFAULT_NEW_LAYER.value}"
+    if name == "CHARACTER_PREVIEW":
+        text = value.value if isinstance(value, InspectionFlag) else str(value).strip().upper()
+        return f"ユーザー明示 {text}"
     return f"ユーザー明示 {_flag(value, name='flag').value}"
+
+
+def _preview_mode(value: str | None) -> str:
+    if value is None or not str(value).strip():
+        return "OFF"
+    text = str(value).strip().upper()
+    if text not in ("IMAGE", "TAG", "OFF"):
+        raise InspectionBootstrapError(
+            f"CHARACTER_PREVIEW must be IMAGE, TAG or OFF: {value!r}"
+        )
+    return text
+
+
+def _preview_scope(value: str | None, *, mode: str) -> str | None:
+    if mode == "OFF":
+        if value is not None and str(value).strip():
+            raise InspectionBootstrapError(
+                "CHARACTER_PREVIEW が OFF のときは CHARACTER_PREVIEW_SCOPE を指定できません"
+            )
+        return None
+    if value is None or not str(value).strip():
+        return "MAIN"
+    text = str(value).strip().upper()
+    if text not in ("MAIN", "ALL"):
+        raise InspectionBootstrapError(
+            f"CHARACTER_PREVIEW_SCOPE must be MAIN or ALL: {value!r}"
+        )
+    return text
 
 
 def initial_config_text(
@@ -90,6 +123,8 @@ def initial_config_text(
     metron: InspectionFlag | str | None = None,
     chronos: InspectionFlag | str | None = None,
     audit_log: InspectionFlag | str = InspectionFlag.ON,
+    character_preview: str | None = None,
+    character_preview_scope: str | None = None,
     confirmation: str | None = None,
 ) -> str:
     """新規作品用の最小 ``config.md`` を返す。
@@ -98,22 +133,29 @@ def initial_config_text(
     そのものとは分けて保存する。``metron`` が ``None`` のときは未応答として既定（ON）を書き、
     「未応答・既定 ON」と記録する。``chronos`` が ``None`` のときは休止中の既定（OFF）を書く。
     CHRONOS だけ ON は ``InspectionBootstrapError``。
+    CHARACTER_PREVIEW の未応答は OFF。IMAGE / TAG のときだけ SCOPE 行を書く（省略時 MAIN）。
     """
 
     validate_layer_pair(metron, chronos)
     metron_value = _flag(metron, name="METRON").value
     chronos_value = _flag(chronos, name="CHRONOS").value
     audit_value = _flag(audit_log, name="AUDIT_LOG").value
+    preview_value = _preview_mode(character_preview)
+    preview_scope = _preview_scope(character_preview_scope, mode=preview_value)
     if confirmation is None:
         confirmation = "; ".join(
             [
                 f"METRON={decision_label(metron)}",
                 f"CHRONOS={decision_label(chronos, name='CHRONOS')}",
+                f"CHARACTER_PREVIEW={decision_label(character_preview, name='CHARACTER_PREVIEW')}",
             ]
         )
 
     safe_title = _cell(title)
     safe_confirmation = _cell(confirmation)
+    preview_rows = f"| CHARACTER_PREVIEW | {preview_value} |\n"
+    if preview_scope is not None:
+        preview_rows += f"| CHARACTER_PREVIEW_SCOPE | {preview_scope} |\n"
     return (
         f"# config.md — 「{safe_title}」\n\n"
         "<!-- 初回検査レイヤ確認: "
@@ -130,6 +172,7 @@ def initial_config_text(
         f"| AUDIT_LOG | {audit_value} |\n"
         # 章末ステータス（CHAPTER_STATUS）。新規作品の既定は SYNOPSIS（設計・あらすじの章末だけ）。
         "| CHAPTER_STATUS | SYNOPSIS |\n"
+        f"{preview_rows}"
         # 新規作品の印。_meta.md の形（必須見出し・重複なし）を novel_project_check が毎回確かめる。
         "| META_FORM | REQUIRED |\n\n"
         "## ステータス\n\n"
@@ -147,6 +190,8 @@ def create_initial_config(
     metron: InspectionFlag | str | None = None,
     chronos: InspectionFlag | str | None = None,
     audit_log: InspectionFlag | str = InspectionFlag.ON,
+    character_preview: str | None = None,
+    character_preview_scope: str | None = None,
     confirmation: str | None = None,
 ) -> tuple[Path, str]:
     """config.md を新規作成する。既存ファイルは決して上書きしない。"""
@@ -164,6 +209,8 @@ def create_initial_config(
         metron=metron,
         chronos=chronos,
         audit_log=audit_log,
+        character_preview=character_preview,
+        character_preview_scope=character_preview_scope,
         confirmation=confirmation,
     )
     fd: int | None = None
@@ -196,6 +243,8 @@ def initialize_new_layers(
     metron: InspectionFlag | str | None = None,
     chronos: InspectionFlag | str | None = None,
     audit_log: InspectionFlag | str = InspectionFlag.ON,
+    character_preview: str | None = None,
+    character_preview_scope: str | None = None,
     confirmation: str | None = None,
 ) -> list[tuple[str, str]]:
     """新規作品の config と ON レイヤ保存先を準備する。"""
@@ -208,7 +257,11 @@ def initialize_new_layers(
 
     if confirmation is None:
         confirmation = "; ".join(
-            [f"METRON={decision_label(metron)}", f"CHRONOS={decision_label(chronos, name='CHRONOS')}"]
+            [
+                f"METRON={decision_label(metron)}",
+                f"CHRONOS={decision_label(chronos, name='CHRONOS')}",
+                f"CHARACTER_PREVIEW={decision_label(character_preview, name='CHARACTER_PREVIEW')}",
+            ]
         )
     config, status = create_initial_config(
         novel_dir,
@@ -217,6 +270,8 @@ def initialize_new_layers(
         metron=requested_metron,
         chronos=requested_chronos,
         audit_log=audit_log,
+        character_preview=character_preview,
+        character_preview_scope=character_preview_scope,
         confirmation=confirmation,
     )
     actions.append((str(config.relative_to(novel_dir)), status))

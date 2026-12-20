@@ -56,6 +56,20 @@ CHRONOS の順序検査を使うときは、次を守る。
 
 ON の新規場面は「執筆接続の起動判定」に従い `prepare` から始める。以下の METRON / CHRONOS 手順は、既稿の欠落表示と後追い計測に使う。METRON: ON では、既稿は契約・Beat・マーカー不足を「未計測／要対応」として残し、後追いは契約・Beat を補ってから `prepare` → `receive` → `inspect` で計測する。マーカーを `_novel_text` に後付けしない。CHRONOS: ON では、無ければ chronos/ を初期化し、既存イベントを check する。`extract_gate` を設定した作品は、provider を呼ばない `chronos extract` で外部作成済み候補文書を検証・照合し、作者承認後にイベントへ反映できる。ゲート未設定作品は従来どおり原稿から抽出しない。当該章のイベント手入力も引き続き使える。対象場面に有効イベントが無いまま writing_bridge を inspect した場合は、`CHRONOS_NO_SCENE_EVENTS` を非ブロッキング警告として report に残し、`chronos_registered: success` とみなさない。ゲート設定時に順序比較できないイベント対がある場合は、`CHRONOS_ORDER_UNCONFIRMED` と辺数を report に記録するが、inspect を失敗させない。AUDIT_LOG: OFF では `_workingspace/log/` への自動追記を行わない。日記は対象外である。ハッシュ一致の active run がある場面では、同じ版の analyze / check を重ねず `writing_bridge` の inspect に任せる。
 
+## 本編起草前の人物プレビュー（CHARACTER_PREVIEW）
+
+計画: `_workingspace/plans/20261221_friendly-character-preview.md`。手順はスキル `character-preview`。
+
+**config の行**: 作品の config.md の「## 基本情報」表に `| CHARACTER_PREVIEW | IMAGE / TAG / OFF |` を置く。IMAGE / TAG のときは `| CHARACTER_PREVIEW_SCOPE | MAIN / ALL |` も置く（省略時 MAIN。OFF で SCOPE 行がある場合は設定エラー）。行なし・新規未応答は OFF（「未応答・既定 OFF」）。未知値・重複・読込失敗は設定エラー。既存作品への一括追記はしない。改訂枝は設定値だけ継承し、`_work/character_preview/` は写さない。既稿がある枝では自動起動しない。
+
+- Gate A ∧ Gate B のあと、初回の本編草稿が無いときだけ。企画だけの依頼では次の作業として案内して止まる。章の途中作業が先。OFF は通常の執筆前確認へ進む。
+- MAIN は proposal.md の人物紹介と character.md の役割から候補を挙げ、作者に追加・除外を確認する。ALL は character.md に個別設定のある全員。新しい必須欄は設けない。
+- TAG と IMAGE は `000_base`（solo なし、danbooru_tags に人名なし）、必要な 000番台、汎用100番台を揃える。手修正は保ち、競合は差分の採否を待つ。TAG は照合までで完了し画像生成を呼ばない。
+- IMAGE は通常衣装の全身立ち絵を一人一枚。`--only-char` と `--variant-id` を一つずつ。V5 精密参照とペア指定は使わない。dry-run の `resolved_model`（本番と同じ別名解決。外部照会なし）が無いときは承認に進まない。
+- 実行直前に同一接頭辞のファイルと内容ハッシュを記録する。終了コード 0 かつ今回の出力と特定できる新規・更新が1枚のときだけ成功。既存だけ・複数・中断は要確認（自動再試行しない）。個別失敗（exit 4/5）は次の承認済み人物へ進み、認証・課金・共通設定・原因不明は後続を止める。生成先を自動切替しない。
+- 進行は `_work/character_preview/state.json`（NEW_ONLY）。`_meta.md` の次回タスクは案内に使う。TAG の tags_ready、IMAGE の complete、明示 skipped は終了扱い（途中作業に載せない。スキップで設定値は変えない）。記録が無ければ設定から開始し、読込エラーは未着手とみなさない。
+- 作者が採用した特徴だけを character.md へ残す。画像に偶然現れた特徴は足さない。確認完了またはスキップのあと「続きを書いて」は通常の執筆前確認へ戻る。
+
 ## 章末ステータスの表示（CHAPTER_STATUS）
 
 計画: `_workingspace/plans/20261121_chapter-status-display.md`。
@@ -104,7 +118,7 @@ ON の新規場面は「執筆接続の起動判定」に従い `prepare` から
 
 計画: `_workingspace/plans/20261024_work-folder-layout.md`。
 
-- 機械が書く記録（ストーリー反映・執筆接続・METRON・評価の中間）は、新しい作品では `_work/` の下に置く（`_work/story_reflection/`・`_work/writing/<scene_id>/`・`_work/metron/<scene_id>/`・`_work/reader/<YYYYMMDD>/`）。以前からある記録は元の置き場（作品直下の `_story_reflection_op.*`・`_writing/`・`_metron/`・`_reader/_work/`）のまま使う。
+- 機械が書く記録（ストーリー反映・執筆接続・METRON・評価の中間）は、新しい作品では `_work/` の下に置く（`_work/story_reflection/`・`_work/writing/<scene_id>/`・`_work/metron/<scene_id>/`・`_work/reader/<YYYYMMDD>/`）。以前からある記録は元の置き場（作品直下の `_story_reflection_op.*`・`_writing/`・`_metron/`・`_reader/_work/`）のまま使う。新しい置き場だけの組（`structure`・`status_moves`・`additions`・`character_preview`）も `_work/` の下に置く。
 - 置き場は組（ストーリー反映の3ファイル、執筆接続の場面、METRON の場面、評価の1日分）ごとに一か所。古い置き場だけにあれば古い置き場、新しい置き場だけにあれば新しい置き場、どちらにも無ければ新しい置き場で始め、両方にあれば `CONFLICT` で止まる。判定は `tools/work_paths.py` に一か所で持ち、各ツールはそれを使う。手でパスを推測したり、ファイルを動かしたりしない。
 - `<METRON 場面>` は `uv run python tools/work_paths.py resolve novels/<作品> metron <scene_id>` が返すフォルダ（新しい場面は `_work/metron/<scene_id>/`、以前からある場面は `_metron/<scene_id>/`）。契約・Beat（`contract.yaml`・`beats.yaml`）はこの中に置いたまま、作者が合意する正本として扱う。
 - 保存済みの記録の中のパス（`_writing/…`・`_metron/…`）は書き換えない。読むときに参照先の組を解決し、照合では置き場によらない形にそろえて比べる。
@@ -140,7 +154,7 @@ ON の新規場面は「執筆接続の起動判定」に従い `prepare` から
   - どの範囲でも写さない: `_work/`・`_writing/`・`_metron/`・`_story_reflection_op.*`・`_story_work/`・`_reader/_work/`・`_reader/_sr_staging/`・キャッシュ・lock・隠しファイル。
   - `--include` で明示したときだけ写す: `reader`（`_reader/` の中身）・`backup`（`_novel_text_backup/`）・`images`・`chronos`・`publication`（`book.lock.yaml`・`_publication_output/`）・`archives`。骨格の範囲では `source`・`references` も。
   - `_novel_text/` と `_reader/` は写さないときも空で用意する。METRON ON なら空の `_work/metron/` だけ用意する。
-- **書くもの**: 枝の config に上の3行を upsert（METRON / CHRONOS / AUDIT_LOG は親の値のまま）。枝と親の `_meta.md` の「1. 執筆フェーズ・ステータス」節の中に `### 改訂枝`（`##` の並びは変えない。古い形の `_meta.md` では末尾の `## 改訂枝`）。親の `_meta.md` は `_novel_text_backup/_meta_vNNN.md` へ退避してから1行足す。複製から親への記録まで、ストーリー反映と同じ排他を持つ。親のストーリー反映が途中なら `TRUNK_BUSY` で作らない。親は無印でも既存の改訂枝でもよい。次の枝文字は同じ番号の空き枠（`a`–`z`）であり家系ではない（親子は `parent_ID`）。無印が複数ある番号から無印を親にするときは `AMBIGUOUS_TRUNK`。同じ枝文字のフォルダが複数あるときは `AMBIGUOUS_PARENT`。無印が重複していても、枝をパスで指定しての fork は止めない。止まったあとはスキル `novel-code-allocate` で一方を採番し直し、`config.md` の表と「資料上の別名」を揃えてから分岐する。改訂枝の作成は Gate B の再実施ではない。枝の `_meta.md` に selected・見せ方軸・表現ミックスが無ければ、本文を書く前に契約を入れるかを作者へ確認する。比較用の枝にだけ入れると元との比較条件が変わる。断ったら §3.5 に見送りを残す（手順は `novel-project-readiness`「既存作の現行化」）。枝の `### 改訂枝` には直近親を書き、親が枝ならその `parent_ID` を1ホップ添える。写す前の進捗の記述が親の時点のものであることと、枝に無い層を書く。複製は `novels/.<枝>.forking` に作ってから名前を替える。
+- **書くもの**: 枝の config に上の3行を upsert（METRON / CHRONOS / AUDIT_LOG / CHARACTER_PREVIEW は親の値のまま。人物プレビューの進行記録は `_work/` ごと写さない。既稿がある枝では自動起動しない）。枝と親の `_meta.md` の「1. 執筆フェーズ・ステータス」節の中に `### 改訂枝`（`##` の並びは変えない。古い形の `_meta.md` では末尾の `## 改訂枝`）。親の `_meta.md` は `_novel_text_backup/_meta_vNNN.md` へ退避してから1行足す。複製から親への記録まで、ストーリー反映と同じ排他を持つ。親のストーリー反映が途中なら `TRUNK_BUSY` で作らない。親は無印でも既存の改訂枝でもよい。次の枝文字は同じ番号の空き枠（`a`–`z`）であり家系ではない（親子は `parent_ID`）。無印が複数ある番号から無印を親にするときは `AMBIGUOUS_TRUNK`。同じ枝文字のフォルダが複数あるときは `AMBIGUOUS_PARENT`。無印が重複していても、枝をパスで指定しての fork は止めない。止まったあとはスキル `novel-code-allocate` で一方を採番し直し、`config.md` の表と「資料上の別名」を揃えてから分岐する。改訂枝の作成は Gate B の再実施ではない。枝の `_meta.md` に selected・見せ方軸・表現ミックスが無ければ、本文を書く前に契約を入れるかを作者へ確認する。比較用の枝にだけ入れると元との比較条件が変わる。断ったら §3.5 に見送りを残す（手順は `novel-project-readiness`「既存作の現行化」）。枝の `### 改訂枝` には直近親を書き、親が枝ならその `parent_ID` を1ホップ添える。写す前の進捗の記述が親の時点のものであることと、枝に無い層を書く。複製は `novels/.<枝>.forking` に作ってから名前を替える。
 - **差分**（`diff`）: 層 `canon`・`design`・`profile`・`text` ごとに内容差と片方だけのファイル、本文の章別・合計文字数、設計書・人物表の見出し・番号項・欄の数。`_reader/` は件数だけ。
 - **第1版に無いもの**: 枝から元への反映（promote）・章単位の取り込み（absorb）・元から枝への追従。仕様の案は計画書 §6。
 
@@ -781,8 +795,8 @@ lint / check 側では、`character_checklist.yaml` の profile に **`suggested
 必須:
 
 1. `.env` と `config/image_generation.json` で provider と設定を確認する。
-2. `--dry-run` で provider、モデル、ジョブ数、保存先を確認する。
-3. dry-run 結果をユーザーに提示し、明示承認を得る。キャラクタータグ一括（`image_provider_novel_tag_batch.py`）では、承認を求めるチャットに dry-run のプレビュー（provider、モデル、ジョブ数、保存先、ジョブ接頭辞）と、その実行に使った Python コマンドを書く。本番コマンドは同じフラグから `--dry-run` だけを外したものを同じチャットに書く。
+2. `--dry-run` で provider、実効モデル（`resolved_model`。本番と同じ別名解決。外部照会なし）、ジョブ数、保存先を確認する。実効モデルを特定できないときは承認に進まない。
+3. dry-run 結果をユーザーに提示し、明示承認を得る。キャラクタータグ一括（`image_provider_novel_tag_batch.py`）では、承認を求めるチャットに dry-run のプレビュー（provider、実効モデル、ジョブ数、保存先、ジョブ接頭辞）と、その実行に使った Python コマンドを書く。本番コマンドは同じフラグから `--dry-run` だけを外したものを同じチャットに書く。本編起草前の人物プレビュー（IMAGE）は一人一コマンド（`--only-char` と `--variant-id` を一つずつ）とし、成功判定はスキル `character-preview`。
 4. 承認後にのみ `--dry-run` なしで本番実行する。V5 精密参照は前項の本番コマンドと実行時のどちらも `--dry-run` を `--approve-sha256 <表示されたplan_sha256>` に置き換える。送信不可の場合は本番コマンドを提示しない。
 5. 本番後、dry-run で示した保存先に画像ファイルが存在することを確認してから完了報告する。
 

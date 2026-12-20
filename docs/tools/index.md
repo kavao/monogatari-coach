@@ -298,9 +298,12 @@ python tools/novel_onboard.py "作品タイトル" --dry-run
 
 # 検査レイヤを明示的に止める場合（新規作成時のみ）
 python tools/novel_onboard.py "作品タイトル" --metron OFF --chronos OFF
+
+# 本編前に主要人物の立ち絵確認を付ける場合
+python tools/novel_onboard.py "作品タイトル" --character-preview IMAGE --character-preview-scope MAIN
 ```
 
-新規フォルダでは `config.md` に METRON / CHRONOS の行を作り、ON の場合は `_work/metron/` と `chronos/` も準備します。作成時の確認に返答がない場合は **「未応答・既定 ON」** として `config.md` のコメントへ記録されます。OFF は明示オプション（`--metron OFF --chronos OFF`）を付けた場合だけです。既存フォルダを指定した場合、既存の `config.md` とフラグは変更しません。`--dry-run` は予定フラグと保存先を表示するだけです。
+新規フォルダでは `config.md` に METRON / CHRONOS の行を作り、ON の場合は `_work/metron/` と `chronos/` も準備します。作成時の確認に返答がない場合は **「未応答・既定 ON」** として `config.md` のコメントへ記録されます。OFF は明示オプション（`--metron OFF --chronos OFF`）を付けた場合だけです。本編起草前の人物プレビュー（`CHARACTER_PREVIEW`）の未応答は **「未応答・既定 OFF」** です。IMAGE / TAG のときだけ範囲行を書きます。既存フォルダを指定した場合、既存の `config.md` とフラグは変更しません。`--dry-run` は予定フラグと保存先を表示するだけです。
 
 実行後は `[Plan Mode]` または `[チャットモード開始]` の案内に従って制作を始めます。
 
@@ -362,12 +365,13 @@ uv run python tools/novel_finish_next.py novels/NNN_作品名 --chapter 3 --json
 
 作品に途中で止まっている作業が残っていないかを一覧にします。Monogatari Coach は「続きを」「お任せで最後まで書いて」「小説全体の会話を自然な流れにできますか」などを受けたとき、始める前にこれを実行します。読み取り専用で、ファイルは書き換えません。
 
-集めるのは次の4種類です。日付の古い記録や、古い置き場の記録も含めます。
+集めるのは次の5種類です。日付の古い記録や、古い置き場の記録も含めます。
 
 - 未完了の評価ループ（評価2を別の AI に頼んで待っているものを含む）
 - goal の採否表と、途中で止まっている評価ループの採否表で、まだ答えていない確認待ち（完了したループの採否表は見ません）
 - お任せで採った直しと、作者が承認した直しのうち、反映の途中で止まったもの（子エピソードは、設計を直す前・保存の前・検証の前・同期の前のどこで止まったかを出します）
 - 全体の会話の見直しで、途中か、案への返答待ちのもの
+- 本編起草前の人物プレビューで、確認完了・タグ作成済み（タグだけ）・明示スキップになっていないもの（記録が無ければ設定から未着手。読めない記録はエラー）
 
 ```bash
 # 確認: 章ごとの途中の作業と、作品全体の途中の作業を表示する
@@ -377,7 +381,24 @@ uv run python tools/novel_pending_work.py novels/NNN_作品名
 uv run python tools/novel_pending_work.py novels/NNN_作品名 --json
 ```
 
-記録の置き場が新旧で重なっている、ファイルが読めないなどで確かめられないときは、終了コード 2 を返します。このときは「途中の作業なし」ではありません。
+記録の置き場が新旧で重なっている、ファイルが読めないなどで確かめられないときは、終了コード 2 を返します。このときは「途中の作業なし」ではありません。人物プレビューの設定や進行記録が読めないときも同じです。
+
+---
+
+### `character_preview.py` — 本編起草前の人物プレビュー
+
+作品の `CHARACTER_PREVIEW` 設定と、進行記録（`_work/character_preview/state.json`）を読みます。画像生成の成功判定（接頭辞のスナップショットと今回の1枚）もここです。操作の流れは [本編起草前の人物プレビュー](../workflow/character-preview.md) を参照してください。
+
+```bash
+# 設定と進行を表示する
+uv run python tools/character_preview.py load novels/NNN_作品名
+
+# 未完了なら途中作業として出す
+uv run python tools/character_preview.py pending novels/NNN_作品名
+
+# 生成直前の既存画像ハッシュ
+uv run python tools/character_preview.py snapshot --output-dir novels/NNN_作品名/tag/yuzuha --prefix yuzuha_001_normal
+```
 
 採否表は、行の区分（`保留（…）`・`承認（…）`・`反映（お任せ採用）`・`反映（goal 自動採用）` など）と `[段]`・`[反映済み]` の印だけで判定します。印が無い・成功を示していない行や、答えたかどうかが古い書き方で読み取りにくい行は「確かめる」として出すので、Monogatari Coach が元の記録を確かめて印を足します。答えた判断を決め直すことはしません。
 

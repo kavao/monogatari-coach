@@ -781,10 +781,55 @@ def main(argv: list[str] | None = None) -> int:
         root=root,
     )
 
-    print(f"novel : {novel}")
-    print(f"provider: {provider}")
     if precise:
         novelai_ref_fields = precise_fields
+
+    print(f"novel : {novel}")
+    print(f"provider: {provider}")
+    _resolved_model_for_header: str | None = None
+    _resolved_model_err: str | None = None
+    try:
+        from image_provider_generate import (  # noqa: E402
+            get_provider_cfg as _gen_provider_cfg,
+            load_root_config as _gen_load_root,
+            merge_provider_defaults as _gen_merge_defaults,
+            resolve_effective_model,
+        )
+
+        _root_cfg = _gen_load_root(root / "config" / "image_generation.json")
+        _dotenv_map = {} if (precise or args.dry_run) else load_dotenv(root / ".env")
+        _provider_cfg = _gen_provider_cfg(
+            _root_cfg,
+            provider,
+            dotenv_map=_dotenv_map,
+        )
+        _first_job = jobs[0] if jobs else {"prompt": "", "output_dir": "", "prefix": ""}
+        _sample_payload: dict = {
+            "provider": provider,
+            "prompt": _first_job["prompt"],
+            "negative_prompt": args.negative_prompt,
+            "output_dir": _first_job["output_dir"],
+            "file_prefix": _first_job["prefix"],
+            "count": 1,
+            "seed": None,
+        }
+        if args.aspect_ratio is not None:
+            _sample_payload["aspect_ratio_preset"] = args.aspect_ratio
+        if args.resolution is not None:
+            _sample_payload["resolution"] = args.resolution
+        if novelai_ref_fields:
+            _sample_payload.update(novelai_ref_fields)
+        _merged = _gen_merge_defaults(provider, _provider_cfg, _sample_payload, root=root)
+        _resolved_model_for_header = resolve_effective_model(
+            provider, _provider_cfg, _sample_payload, merged=_merged
+        )
+    except (FileNotFoundError, KeyError, ValueError, OSError) as model_error:
+        _resolved_model_err = str(model_error)
+
+    if _resolved_model_err:
+        print(f"resolved_model: (特定できない: {_resolved_model_err})")
+    else:
+        print(f"resolved_model: {_resolved_model_for_header or '(特定できない)'}")
     print(f"jobs  : {len(jobs)}")
     if run_layers.prepend_tags:
         print(f"prepend_tags: {', '.join(run_layers.prepend_tags)}")

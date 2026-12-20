@@ -20,8 +20,9 @@ Monogatari Coach — 改訂枝（作品分岐）の作成・一覧・差分。
 - 評価（`_reader/` の中身）、旧版（`_novel_text_backup/`）、画像の実体、CHRONOS の記録、出版の lock と出力、
   圧縮ファイルは、`--include` で明示したときだけ写す。
 - 枝の config.md の基本情報表へ branch / parent_ID / branch_reason を upsert する。parent_ID は親の
-  ラベル（051 または 051a）。METRON / CHRONOS / AUDIT_LOG は元の値を引き継ぐ。METRON ON なら空の
-  `_work/metron/` だけ用意する（計測済みにはしない）。親は無印でも既存の改訂枝でもよい。
+  ラベル（051 または 051a）。METRON / CHRONOS / AUDIT_LOG / CHARACTER_PREVIEW は元の値を引き継ぐ。
+  人物プレビューの進行記録は `_work/` ごと写さない。既稿がある枝では自動起動しない。
+  METRON ON なら空の `_work/metron/` だけ用意する（計測済みにはしない）。親は無印でも既存の改訂枝でもよい。
 - 枝と元の `_meta.md` の「1. 執筆フェーズ・ステータス」節へ `### 改訂枝` を足す。元は書く前に
   `_novel_text_backup/_meta_vNNN.md` へ退避し、ストーリー反映と同じ排他を取る。
 - 反映（promote）・取り込み（absorb）は第2版。第1版の着地は並存。
@@ -338,9 +339,23 @@ def build_fork_plan(
         raise BranchError("TARGET_EXISTS", f"同じ名前のフォルダがすでにあります: {target.name}")
 
     from inspection_flags import load_inspection_flags
+    from character_preview import CharacterPreviewError, load_character_preview
 
     flags = load_inspection_flags(trunk / "config.md")
     audit = _audit_value(trunk / "config.md")
+    try:
+        preview = load_character_preview(trunk / "config.md")
+    except CharacterPreviewError as error:
+        raise BranchError("BAD_CONFIG", f"元の config.md の CHARACTER_PREVIEW が不正です: {error}") from error
+    inherited_flags: dict[str, str] = {
+        "METRON": flags.metron.value,
+        "CHRONOS": flags.chronos.value,
+        "AUDIT_LOG": audit,
+    }
+    if preview.explicit:
+        inherited_flags["CHARACTER_PREVIEW"] = preview.mode
+        if preview.enabled:
+            inherited_flags["CHARACTER_PREVIEW_SCOPE"] = preview.scope
     plan = ForkPlan(
         trunk=trunk.as_posix(),
         target=target.as_posix(),
@@ -350,7 +365,7 @@ def build_fork_plan(
         scope=scope,
         reason=reason,
         includes=includes,
-        flags={"METRON": flags.metron.value, "CHRONOS": flags.chronos.value, "AUDIT_LOG": audit},
+        flags=inherited_flags,
     )
     allowed = _allowed_layers(scope, includes)
 
@@ -399,6 +414,11 @@ def build_fork_plan(
         plan.warnings.append(
             "元に _meta.yaml が無い。--apply で雛形から作成する（novel_scaffold.py --meta-only。"
             "METRON の ON/OFF とは別。168b などの中身は見本にしない）"
+        )
+    if preview.enabled:
+        plan.warnings.append(
+            "CHARACTER_PREVIEW の設定値だけ継承する。進行記録（_work/character_preview/）は写さない。"
+            "既稿がある枝では自動起動しない"
         )
     if plan.flags["METRON"] == "ON" and plan.text_files:
         plan.warnings.append(

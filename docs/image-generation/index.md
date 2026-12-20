@@ -10,6 +10,7 @@ Image Provider は、Forge WebUI / NovelAI / Grok / OpenAI / OpenRouter など�
 - 既存画像のImage2Imageリライト: [image-provider-edit.md](image-provider-edit.md)
 - 漫画ページ一括生成: [`/tools/image_provider_novel_manga_batch.py`](../../tools/image_provider_novel_manga_batch.py)
 - キャラタグ一括生成: [`/tools/image_provider_novel_tag_batch.py`](../../tools/image_provider_novel_tag_batch.py)
+- 本編起草前の人物プレビュー（タグと任意の立ち絵）: [character-preview.md](../workflow/character-preview.md)
 - 設定: [`/config/image_generation.json`](../../config/image_generation.json)
 - 環境変数テンプレート: [`/.env.example`](../../.env.example)
 - 詳細スキル: [`image-provider`（旧 `forge-txt2img`）](../../.rulesync/skills/forge-txt2img/SKILL.md)

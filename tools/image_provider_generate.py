@@ -1055,6 +1055,63 @@ def resolve_named_value(
     return presets.get(raw_value, raw_value)
 
 
+def resolve_effective_model(
+    provider: str,
+    provider_cfg: dict[str, Any],
+    params: dict[str, Any],
+    *,
+    merged: dict[str, Any] | None = None,
+) -> str | None:
+    """本番と同じ解決処理（既定値・別名・NovelAI Vibe pin・OpenRouter profile）で実効モデル名を返す。
+    外部照会はしない。特定できないときは None。"""
+
+    if merged is not None:
+        val = merged.get("model")
+        text = str(val).strip() if val is not None else ""
+        return text or None
+
+    if provider == "openrouter":
+        model, _ = _resolve_openrouter_model_and_profile(
+            provider_cfg,
+            params,
+            page_render_plan=_has_page_render_plan_metadata(params),
+        )
+        return model or None
+
+    if provider == "novelai":
+        if "precise_references" in params:
+            raw_precise = params.get("model", "nai-diffusion-5-full")
+            resolved_precise = str(
+                resolve_named_value(str(raw_precise).strip(), provider_cfg.get("model_aliases"))
+            ).strip()
+            return resolved_precise or None
+        raw = params.get("model", provider_cfg.get("default_model"))
+        if raw is None or not str(raw).strip():
+            return None
+        resolved = str(
+            resolve_named_value(str(raw).strip(), provider_cfg.get("model_aliases"))
+        ).strip()
+        has_refs = bool(
+            params.get("reference_image_multiple")
+            or params.get("reference_image_paths")
+            or params.get("reference_image_path")
+        )
+        pinned = _novelai_apply_vibe_model_pin(
+            model_id=resolved,
+            model_explicit="model" in params,
+            has_refs=has_refs,
+            provider_cfg=provider_cfg,
+        )
+        return str(pinned).strip() or None
+
+    raw = params.get("model", provider_cfg.get("default_model"))
+    if raw is None or not str(raw).strip():
+        return None
+    resolved = resolve_named_value(str(raw).strip(), provider_cfg.get("model_aliases"))
+    text = str(resolved).strip()
+    return text or None
+
+
 def forge_family_key(provider_cfg: dict[str, Any]) -> str:
     family = str(provider_cfg.get("active_model_family", "sdxl")).lower()
     return "flux" if family in ("flux", "flux.1", "flux1") else "sdxl"
@@ -1570,6 +1627,11 @@ def merge_provider_defaults(
             )
             if dcfg is not None:
                 out["distilled_cfg_scale"] = float(dcfg)
+        raw_model = params.get("model", provider_cfg.get("default_model"))
+        if raw_model is not None and str(raw_model).strip():
+            out["model"] = str(
+                resolve_named_value(str(raw_model).strip(), provider_cfg.get("model_aliases"))
+            )
         return out
 
     if provider == "novelai":
@@ -2736,11 +2798,17 @@ def _redact_large_payload_values(value: Any) -> Any:
     return value
 
 
-def print_dry_run(provider: str, api_url: str, payload: dict[str, Any]) -> None:
+def print_dry_run(
+    provider: str,
+    api_url: str,
+    payload: dict[str, Any],
+    resolved_model: str | None = None,
+) -> None:
     print(
         json.dumps(
             {
                 "provider": provider,
+                "resolved_model": resolved_model,
                 "url": api_url,
                 "payload": _redact_large_payload_values(payload),
             },
@@ -3052,6 +3120,8 @@ def main(argv: list[str] | None = None) -> int:
         print(str(e), file=sys.stderr)
         return 2
 
+    resolved_model = resolve_effective_model(provider, provider_cfg, params, merged=merged)
+
     sys.stderr.write(
         f"# image_gen: provider={provider} "
         f"cfg_scale={merged['cfg_scale']} sampler={merged['sampler_name']}\n"
@@ -3095,7 +3165,7 @@ def main(argv: list[str] | None = None) -> int:
             seed_i = int(base_seed) + i
             payload = build_forge_payload(merged, seed_for_request=seed_i)
             if args.dry_run:
-                print_dry_run(provider, api_url, payload)
+                print_dry_run(provider, api_url, payload, resolved_model)
                 continue
             try:
                 _, raw, _ = http_post_json(api_url, payload, timeout)
@@ -3147,7 +3217,7 @@ def main(argv: list[str] | None = None) -> int:
             seed_i = int(base_seed) + i
             payload = build_novelai_payload(merged, seed_for_request=seed_i)
             if args.dry_run:
-                print_dry_run(provider, api_url, payload)
+                print_dry_run(provider, api_url, payload, resolved_model)
                 continue
             try:
                 _, raw, resp_headers = http_post_json(
@@ -3198,7 +3268,7 @@ def main(argv: list[str] | None = None) -> int:
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         payload = build_grok_payload(merged)
         if args.dry_run:
-            print_dry_run(provider, api_url, payload)
+            print_dry_run(provider, api_url, payload, resolved_model)
             return 0
         try:
             _, raw, _ = http_post_json(api_url, payload, timeout, headers=headers)
@@ -3241,7 +3311,7 @@ def main(argv: list[str] | None = None) -> int:
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         payload = build_openai_payload(merged)
         if args.dry_run:
-            print_dry_run(provider, api_url, payload)
+            print_dry_run(provider, api_url, payload, resolved_model)
             return 0
         try:
             if has_image_inputs:
@@ -3302,7 +3372,7 @@ def main(argv: list[str] | None = None) -> int:
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         payload = build_openrouter_payload(merged)
         if args.dry_run:
-            print_dry_run(provider, api_url, payload)
+            print_dry_run(provider, api_url, payload, resolved_model)
             return 0
         try:
             _, raw, _ = http_post_json(api_url, payload, timeout, headers=headers)

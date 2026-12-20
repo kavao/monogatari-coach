@@ -120,6 +120,7 @@ Gate B を行うときは分類軸を分けて判定し、チャットまたは 
 6. `python tools/novel_project_check.py novels/<作品> --new-work`（不足時は `--bootstrap` 可。character 構造は既定で有効）。`--new-work` は `_meta.md` の形（必須見出し・重複なし）を確かめ、通ったら `config.md` に新規作品の印 `| META_FORM | REQUIRED |` を付ける。印のある作品は以後の check でも形を確かめる。新規起こしの Gate A だけで付け、既存作品・改訂枝には付けない。
 7. `config.md` 初回作成時は METRON を `ON`、CHRONOS を `OFF` とするのが標準（CHRONOS は休止中・再設計予定。CHRONOS だけ ON は設定エラー）。METRON は作成時に1回だけ確認する。確認では「最初から ON（標準）」と「OFF で下書きし、あとで ON にして洗練する」を示す。ユーザーが OFF を明示したときだけ METRON を `OFF` にする。同一ターンで応答が無いときは標準の ON で進め、`config.md` に **「未応答・既定 ON」** と記録する。METRON が ON の作品は `_work/metron/`（以前の作品は `_metron/`）を用意する（CHRONOS を ON にした作品だけ `chronos/` も用意する）。OFF で起こした作品は `_meta.md` に「検査レイヤの予定」（今の値、ON にする時期、計測対象の開始章 `METRON_FROM`）を書く。`AUDIT_LOG` 行は省略してよい（行なしは ON）。
 7.5. **章末ステータス**: `config.md` の `CHAPTER_STATUS` は新規作品では `SYNOPSIS`（`novel_onboard.py` が書く）。ジャンル軸が異世界・迷宮・ゲームに当たる作品だけ、「本文の章末にも出せる」ことを型の候補2〜3個（`_how_to.example/status_display.md` §2）と一緒に一度だけ示す。義務にはしない。返事がなければ `config.md` に「未応答・既定 SYNOPSIS」と記録する。`TEXT` を選んだら `CHAPTER_STATUS_STYLE` を書き、`uv run python tools/novel_status_display.py init novels/<作品> --style <ID>` で `status_display.md` を作る。本文内の通知（天の声・神の告知など）を使う作品は、同じファイルの「本文内の通知」節を作者と埋める（`--notice <例の ID>` で写してから直してよい）。設計書には型の ID と `status_display.md` への参照だけを書き、`SYNOPSIS` / `TEXT` の作品は章項の末尾に「状態変化・関係変化」欄を置く。規則は `workflow-specification.md`「章末ステータスの表示（CHAPTER_STATUS）」。
+7.6. **本編起草前の人物プレビュー**: 新規起こしで一度だけ「本編を書く前に、登場人物の姿を確認しておきますか？」と聞く。選択肢は主要人物を絵で（IMAGE / MAIN、おすすめ）、全員を絵で（IMAGE / ALL）、主要人物のタグだけ（TAG / MAIN）、そのまま本編へ（OFF）。未応答は **未応答・既定 OFF**。IMAGE / TAG なら `CHARACTER_PREVIEW_SCOPE` も書く（省略時 MAIN）。既存作品への一括追記はしない。企画の完了条件は変えない。手順はスキル `character-preview`。
 8. METRON / CHRONOS を `ON` にした作品では、`chronos/` が無ければ `python tools/chronos_cli.py init novels/<作品>`、METRON の保存先（`_work/metron/`。以前の作品は `_metron/`）が無ければ作成する。そのあと `python tools/novel_project_check.py novels/<作品> --check-inspection-layers` を追加実行する。保存先不足の WARN は終了コード 0、設定エラーは終了コード 1 とする。
 
 ### 既存作品の企画作業
@@ -248,10 +249,11 @@ B4 の後、B5 の前に、Consistency Audit の `design` を実行する（`起
 - 見せ方軸: `_meta.md` の「見せ方軸」節を書いた（プリセット / custom / 指定なし / 保留）。葉を採ったときは selected に入っていること
 - 表現ミックス: `_meta.md` の「表現ミックス」節に **状態: ON または OFF** を書いた（既定 ON。OFF は作者が明示したときだけ）。ON のときだけ selected に `expression.md`。`novel_expression_mix.py … validate` が通る。本文保存の完了ゲートにはしない
 - 検査レイヤ: 標準 ON で確認済み（`_work/metron/`（以前の作品は `_metron/`）と `chronos/` を用意）/ ユーザー明示の OFF（ON にする予定を `_meta.md` に記載）/ 確認未応答で標準 ON
+- 本編起草前の人物プレビュー: IMAGE / TAG / OFF（未応答・既定 OFF）。IMAGE・TAG で本編草稿がまだ無いときは、次の作業は `character-preview`。企画だけの依頼では案内して止まる。OFF または既稿があるときは通常の執筆前確認
 
 旧形式（`how_to/` プレフィックス、リポジトリ根からの相対だけ、索引を読んだ一覧に含む）は、第3段の実在チェックで WARN にする。第1段では正規化規則を守って新形式を書き、既存行は触らない。
 
-完了報告には、selected の `relative_id` 要約と、B4 の因果検査で直した項（章と番号）・項ごとの根拠の箇所・要確認の一覧と、設定監査（B4.5）の件数・保存先・矛盾と要確認（本文ありでは軽微も）の一覧と、この作業で `## 用語（承認待ち）` へ足した語と理由（無ければ「なし」）をチャットへ含める。これらは作業報告（設計の情報）なので、案・ログライン・あらすじ・キャラクター紹介を示す場合は、それとは別の節に分ける。B4.5 で設定監査を済ませているので、Gate B 完了の報告では設定監査を次手に出さない。
+完了報告には、selected の `relative_id` 要約と、B4 の因果検査で直した項（章と番号）・項ごとの根拠の箇所・要確認の一覧と、設定監査（B4.5）の件数・保存先・矛盾と要確認（本文ありでは軽微も）の一覧と、この作業で `## 用語（承認待ち）` へ足した語と理由（無ければ「なし」）をチャットへ含める。これらは作業報告（設計の情報）なので、案・ログライン・あらすじ・キャラクター紹介を示す場合は、それとは別の節に分ける。B4.5 で設定監査を済ませているので、Gate B 完了の報告では設定監査を次手に出さない。CHARACTER_PREVIEW が IMAGE または TAG で本編草稿が無いときは、次の一手を人物プレビューにする（企画だけの依頼ではそこで止まる）。
 
 ### Gate B の外での設定改稿
 
@@ -371,6 +373,7 @@ B4 の後、B5 の前に、Consistency Audit の `design` を実行する（`起
 - 資料取り込み: `.rulesync/skills/source-material-intake/SKILL.md`
 - 採番: `.rulesync/skills/novel-code-allocate/SKILL.md`
 - 執筆前確認: `.rulesync/skills/novel-project-readiness/SKILL.md`
+- 本編起草前の人物プレビュー: `.rulesync/skills/character-preview/SKILL.md`
 - 人物プロフィール: `.rulesync/skills/novel-character-profile/SKILL.md`
 - 選定レジストリ: `.rulesync/skills/content-pick-registry/SKILL.md`
 - 本文保存: `.rulesync/skills/novel-text-file-output/SKILL.md`

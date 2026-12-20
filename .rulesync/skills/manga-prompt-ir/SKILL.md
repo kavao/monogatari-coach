@@ -93,7 +93,7 @@ targets: ["*"]
 - 既存キャラ YAML への**軽微な修正のみ**、**`manga/pages/*.yaml` だけ**の改稿など、**外見正本の新規起こしを伴わない**作業。
 - 作品設定が `world_wear` の想定と合わない場合は**当てはまる節だけ**読むか、**参照を省略**してよい（必要なら作品の **`_meta.md`** に「未参照・理由」を一言メモする運用可）。
 
-**備考**: `world_wear.md` はツールが自動では読み込まない創作技法ファイルである。本節は **Tag Mode の初回・キャラ初版づくり**に効き、既存IRの細かな差し替えだけのセッションでは負荷をかけないための区別を置いた。
+**備考**: `world_wear.md` はツールが自動では読み込まない創作技法ファイルである。本節は **Tag Mode の初回・キャラ初版づくり**に効き、既存IRの細かな差し替えだけのセッションでは負荷をかけないための区別を置いた。本編起草前の人物プレビュー（スキル `character-preview`）で YAML を新規に起こすときも、この節と `workflow-specification.md` の Tag Mode 拘束（`000_base` に `solo` を入れない、`danbooru_tags` に人名を混ぜない。生成時だけ `--prepend-tags solo`）に従う。既存の手修正は上書きせず、差分の採否を待つ。
 
 ### CharacterPrompt 1.1（衣装の視覚仕様）
 
@@ -436,6 +436,7 @@ python tools/novel_prompt_ir_export_md.py \
 - `manga-tag-character-sync`: 漫画コマへのキャラクター特徴継承
 - `manga-tag-quality-gate`: 主語・行為・レイアウトの品質確認
 - `image-provider（旧 forge-txt2img）`: 生成プロバイダへの最終受け渡し
+- `character-preview`: 本編起草前の人物プレビュー（初版 YAML をこの節の拘束で起こす）
 
 ## 写植と領域合成
 

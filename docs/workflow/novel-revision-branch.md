@@ -160,7 +160,7 @@ uv run python tools/novel_branch.py diff 051 051a --layer text,design,profile
 
 元に `_meta.yaml`（画像生成向けの機械可読メタ）が無いときは、dry-run の WARNING に出ます。承認して枝を作ると、Monogatari Coach は枝へ雛形を足します。METRON の ON/OFF とは別です。既存の yaml があるときは写すだけで上書きしません。
 
-元の `config.md` に METRON / CHRONOS / AUDIT_LOG の行が無いときも WARNING に出ます。枝には無いなりに写り、表へは足しません。行を書くかは確認のあとです。新規作品の既定 ON は当てません。
+元の `config.md` に METRON / CHRONOS / AUDIT_LOG の行が無いときも WARNING に出ます。枝には無いなりに写り、表へは足しません。行を書くかは確認のあとです。新規作品の既定 ON は当てません。`CHARACTER_PREVIEW` が絵またはタグのときは、設定値だけが写り、進行記録は写りません。すでに本文がある枝では、人物プレビューは自動では始まりません。
 
 ## 古い形式を今の形にするとき
 

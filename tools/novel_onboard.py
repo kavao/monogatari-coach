@@ -129,9 +129,29 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="新規作品の CHRONOS（省略時: 休止中・既定 OFF。ON は METRON も ON のときだけ）",
     )
+    p.add_argument(
+        "--character-preview",
+        choices=("IMAGE", "TAG", "OFF"),
+        default=None,
+        help="本編起草前の人物プレビュー（省略時: 未応答・既定 OFF）",
+    )
+    p.add_argument(
+        "--character-preview-scope",
+        choices=("MAIN", "ALL"),
+        default=None,
+        help="人物プレビューの対象範囲（IMAGE/TAG の省略時は MAIN。OFF では書かない）",
+    )
     args = p.parse_args(argv)
     metron_value = args.metron or default_for("METRON").value
     chronos_value = args.chronos or default_for("CHRONOS").value
+    preview_mode = (args.character_preview or "OFF").upper()
+    if preview_mode == "OFF" and args.character_preview_scope is not None:
+        print(
+            "error: CHARACTER_PREVIEW が OFF（または未指定）のときは --character-preview-scope を指定できません",
+            file=sys.stderr,
+        )
+        return 2
+    preview_scope = None if preview_mode == "OFF" else (args.character_preview_scope or "MAIN")
     try:
         validate_layer_pair(args.metron, args.chronos)
     except InspectionBootstrapError as error:
@@ -158,7 +178,8 @@ def main(argv: list[str] | None = None) -> int:
         inspection_decision = (
             "（"
             f"METRON={decision_label(args.metron)}、"
-            f"CHRONOS={decision_label(args.chronos, name='CHRONOS')}"
+            f"CHRONOS={decision_label(args.chronos, name='CHRONOS')}、"
+            f"CHARACTER_PREVIEW={decision_label(args.character_preview, name='CHARACTER_PREVIEW')}"
             "）"
         )
     print(
@@ -166,6 +187,13 @@ def main(argv: list[str] | None = None) -> int:
         f"METRON={metron_value}, CHRONOS={chronos_value}"
         + inspection_decision
     )
+    if is_new_target:
+        scope_part = f", SCOPE={preview_scope}" if preview_scope else ""
+        print(
+            "  人物確認   : "
+            f"CHARACTER_PREVIEW={preview_mode}{scope_part}"
+            f"（{decision_label(args.character_preview, name='CHARACTER_PREVIEW')}）"
+        )
 
     if args.dry_run:
         if is_new_target:
@@ -204,6 +232,8 @@ def main(argv: list[str] | None = None) -> int:
                     novel_parsed.title,
                     metron=args.metron,
                     chronos=args.chronos,
+                    character_preview=args.character_preview,
+                    character_preview_scope=args.character_preview_scope,
                 )
             )
             # _meta.md は手で一から書かず、必須見出しのそろった形で始める（既存は書き換えない）

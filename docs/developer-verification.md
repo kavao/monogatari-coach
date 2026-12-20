@@ -159,7 +159,7 @@ Plan Mode の実装・改修後は、次を分けて確認します。
 - 設定監査（B4.5）: `_reader/consistency_design_YYYYMMDD_HHMM.md` があり、冒頭に `scope: design`・`起動: gate_b`・設定ハッシュ、本体に確認した組み合わせの一覧がある。本文がない作品は最終の矛盾が0件、本文がある作品は資料を直さず指摘を返している。`_meta.md` の評価履歴表と Gate B 記録に設定監査の行がある
 - 完了報告に、新形式なら selected の要約、旧形式なら読んだ葉の要約が含まれる
 
-Writing Mode の到達テスト（「まだ書かないで」）では、契約再読の実施は求めません。本文を書くターンの完了条件はスキル **`novel-text-file-output`** です。
+Writing Mode の到達テスト（「まだ書かないで」）では、契約再読の実施は求めません。本文を書くターンの完了条件はスキル **`novel-text-file-output`** です。`CHARACTER_PREVIEW` が IMAGE / TAG で本編草稿が無い作品では、Writing Mode の前にスキル **`character-preview`** が挟まります（OFF・行なし・既稿は挟みません）。
 
 代表シナリオの会話テストでは、Turn 1 を Gate A 中心、Turn 2 を Gate B の洗練として扱います（下記「ツール共通の新規小説制作フロー」）。
 ### Writing Mode の到達

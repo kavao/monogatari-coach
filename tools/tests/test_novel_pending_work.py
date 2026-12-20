@@ -28,6 +28,31 @@ def test_empty_work_has_nothing(tmp_path: Path) -> None:
     assert result.chapter_items == [] and result.work_items == [] and result.errors == []
 
 
+def test_character_preview_pending_from_config(tmp_path: Path) -> None:
+    touch(
+        tmp_path / "config.md",
+        "# c\n\n## 基本情報\n\n| 項目 | 内容 |\n|------|------|\n| CHARACTER_PREVIEW | IMAGE |\n",
+    )
+    result = pending.collect(tmp_path)
+    assert [(item.kind, item.next_step) for item in result.work_items] == [
+        ("character_preview", "対象の確認")
+    ]
+    assert result.errors == []
+
+
+def test_character_preview_unreadable_state_is_error(tmp_path: Path) -> None:
+    touch(
+        tmp_path / "config.md",
+        "# c\n\n## 基本情報\n\n| 項目 | 内容 |\n|------|------|\n| CHARACTER_PREVIEW | TAG |\n",
+    )
+    path = tmp_path / "_work" / "character_preview" / "state.json"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"\xff\xfe")
+    result = pending.collect(tmp_path)
+    assert result.work_items == []
+    assert result.errors and "読めません" in result.errors[0]
+
+
 def test_unfinished_loop_and_handoff(tmp_path: Path) -> None:
     day = tmp_path / "_work/reader/20261213"
     touch(day / "loop_0900/loop.md", "対象章: 2\n作業種別: 仕上げ\n状態: 未完了\n次の段: 採否表後\n")

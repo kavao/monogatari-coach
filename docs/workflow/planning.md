@@ -160,7 +160,7 @@ Monogatari Coach は、企画を **Gate A（骨格）** と **Gate B（知識・
 |----------|------|
 | `proposal.md` | 作品名、ログライン、ターゲット層、あらすじ、魅力 |
 | `design_specification.md` | テーマ、コンセプト、章構成、相関図 |
-| `config.md` | novel_ID、writer_code、ジャンル、キーワード、METRON / CHRONOS / AUDIT_LOG の ON / OFF |
+| `config.md` | novel_ID、writer_code、ジャンル、キーワード、METRON / CHRONOS / AUDIT_LOG の ON / OFF、本編前の人物プレビュー（CHARACTER_PREVIEW） |
 | `character.md` | 登場人物のプロフィール、課題、目的、関係 |
 | `world.md` | 世界観、地理、歴史、社会、技術 |
 | `_meta.md` | 進捗、伏線、次回タスク、**Gate B 記録** |
@@ -271,7 +271,7 @@ uv run python tools/novel_character_md_check.py novels/NNN_作品名 --profile p
 uv run python tools/novel_project_check.py novels/NNN_作品名 --no-character-structure
 ```
 
-**新規企画と、明示された既存作品の洗練は、Gate A と Gate B の両方を満たすまで企画完了にはしません。既存作品の企画開始・再開は、洗練または Gate B 再実施の明示がなければ Gate A までで止め、「Gate A 完了・Gate B 未完了」と報告します。** Gate A だけの報告は企画完了ではありません。Gate A と Gate B がそろったら、本文執筆、Tag Mode、Manga Tag Mode へ進めます。Tag Mode で服・資料ポーズなど作品固有の `variant_id` が要る場合は、執筆前に `_meta.md` の**キャラタグ方針**（カスタム要素）へ列挙しておくとよいです（**テンプレート一式**の指示文は [instruction-driven.md §G](instruction-driven.md#g-キャラクター画像タグを作るtag-mode)）。
+**新規企画と、明示された既存作品の洗練は、Gate A と Gate B の両方を満たすまで企画完了にはしません。既存作品の企画開始・再開は、洗練または Gate B 再実施の明示がなければ Gate A までで止め、「Gate A 完了・Gate B 未完了」と報告します。** Gate A だけの報告は企画完了ではありません。Gate A と Gate B がそろったら、本文執筆、Tag Mode、Manga Tag Mode へ進めます。新規企画では、本編の前に登場人物の姿を確認するかも一度聞きます（未応答は確認なし）。絵やタグで確認する設定のときは、草稿の前に [本編起草前の人物プレビュー](character-preview.md) へ進みます。企画だけの依頼ではそこで案内して止まります。Tag Mode で服・資料ポーズなど作品固有の `variant_id` が要る場合は、執筆前に `_meta.md` の**キャラタグ方針**（カスタム要素）へ列挙しておくとよいです（**テンプレート一式**の指示文は [instruction-driven.md §G](instruction-driven.md#g-キャラクター画像タグを作るtag-mode)）。
 
 ## 関連ページ
 
