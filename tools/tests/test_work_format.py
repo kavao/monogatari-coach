@@ -1,4 +1,4 @@
-"""本番の 1.0 で診断し、次版の追加は一時カタログだけで試す。"""
+"""本番の版定義で段階移行を検証する。"""
 import json
 import sys
 from pathlib import Path
@@ -35,15 +35,20 @@ def work(tmp_path):
     return w
 
 
+def add_plan(work, expectation, scenes=None):
+    path = work / "design_specification.md"
+    original = path.read_text(encoding="utf8").split("## 読者の期待と回収計画")[0]
+    scenes = scenes or ["兄の失踪を聞く", "手紙を受け取る", "封を切る", "兄の居場所を知る"]
+    plan = ("## 読者の期待と回収計画\n| 読者の期待 | 提示 | 最初の回収 | 途中の変化 | 本格的な回収 |\n"
+            "| --- | --- | --- | --- | --- |\n| " + expectation + " | "
+            + " | ".join("第1章 " + scene for scene in scenes) + " |\n")
+    path.write_text(plan + original, encoding="utf8")
+
+
 @pytest.fixture
 def versions(tmp_path):
     path = tmp_path / "versions.yaml"
-    path.write_text(fmt.CATALOG.read_text(encoding="utf8") + """
-  - version: "1.1"
-    add:
-      expectation: {file: proposal.md, section: 読者の期待, when: new, migration: 期待を記録}
-      payoff: {file: design_specification.md, section: 読者の期待と回収計画, when: new, migration: 回収を記録}
-""", encoding="utf8")
+    path.write_text(fmt.CATALOG.read_text(encoding="utf8"), encoding="utf8")
     return fmt.load_versions(path)
 
 
@@ -80,8 +85,7 @@ def test_upgrade_in_stages(work, versions):
         out.write("## 読者の期待と回収計画\n<!-- 未記入 -->\n")
     with pytest.raises(ValueError):
         cli.save(work, versions, ["payoff"])
-    with design.open("a", encoding="utf8") as out:
-        out.write("第1章で手紙を開く。\n")
+    add_plan(work, "失踪した兄の行方が分かる。")
     world = work / "world.md"
     original = world.read_bytes()
     world.unlink()
@@ -89,9 +93,74 @@ def test_upgrade_in_stages(work, versions):
     world.write_bytes(original)
     final = cli.save(work, versions, ["payoff"])
     assert final["saved"]["適合確認済みの版"] == "1.1"
+    assert final["history"][-1]["remaining"] == []
     assert final["saved"]["作成時の版"] == "不明"
     assert path.read_text(encoding="utf8").count(fmt.BEGIN) == 1
     assert meta.check_text(path.read_text(encoding="utf8")).form == "new"
+
+
+@pytest.mark.parametrize("expectation,scenes", [
+    ("追放された薬師が辺境の村をどう救うのか知りたい。",
+     ["村に病が広がる", "最初の患者を救う", "村人が薬草を育てる", "全戸に薬が届く"]),
+    ("母は本当に娘の絵を見なかったのか知りたい。",
+     ["娘が母は来なかったと語る", "半券を見つける", "娘の確信が揺らぐ", "来場は明かさず娘が母のために絵を飾る"]),
+])
+def test_reader_payoffs(work, versions, expectation, scenes):
+    with (work / "proposal.md").open("a", encoding="utf8") as out:
+        out.write("## 読者の期待\n- " + expectation + "\n")
+    add_plan(work, expectation, scenes)
+    path = work / "design_specification.md"
+    text = path.read_text(encoding="utf8").replace("第1章 " + scenes[-1], "第7章 " + scenes[-1])
+    path.write_text(text, encoding="utf8")
+    result = cli.diagnose(work, versions)
+    assert result["state"] == "部分更新"
+    assert any("第7章" in issue["reason"] for issue in result["issues"])
+    text += "\n### 第7章 結末\n**分量目安**：4000字\n**状態変化**: 結末を迎える\n1. " + scenes[-1] + "。\n"
+    path.write_text(text, encoding="utf8")
+    assert "payoff" in cli.diagnose(work, versions)["passed"]
+    path.write_text(text.replace(expectation, "別の期待"), encoding="utf8")
+    assert "payoff" not in cli.diagnose(work, versions)["passed"]
+
+
+@pytest.mark.parametrize("value", ["", "- 指定なし", "第一章で会う", "兄の行方\n- 指定なし", "確認待ち", "仮説：兄の行方", "指定なし", "第2章で兄に会う",
+                                   "未検討", "兄の行方\n## 読者の期待\n兄の行方"])
+def test_unconfirmed_expectations(work, versions, value):
+    with (work / "proposal.md").open("a", encoding="utf8") as out:
+        out.write(f"## 読者の期待\n{value}\n")
+    assert "expectation" not in cli.diagnose(work, versions)["passed"]
+
+
+@pytest.mark.parametrize("before,after,reason", [
+    ("兄の失踪を聞く", "確認待ち", "確認待ち"),
+    ("兄の失踪を聞く", "未返答", "確認待ち"),
+    ("兄の失踪を聞く", "仮説：旅立つ", "確認待ち"),
+    ("兄の失踪を聞く", "と第2章", "章と出来事"),
+    ("## 章構成", "補足のメモ\n## 章構成", "5列"),
+    ("## 章構成", "## 3. 全体の章構成", None),
+    ("兄の失踪を聞く", "仮説を検証する", None),
+])
+def test_payoff_boundaries(work, versions, before, after, reason):
+    with (work / "proposal.md").open("a", encoding="utf8") as out:
+        out.write("## 読者の期待\n- 兄の行方\n")
+    add_plan(work, "兄の行方")
+    path = work / "design_specification.md"
+    path.write_text(path.read_text(encoding="utf8").replace(before, after), encoding="utf8")
+    result = cli.diagnose(work, versions)
+    if reason:
+        assert any(i["id"] == "payoff" and reason in i["reason"] for i in result["issues"])
+    else:
+        assert "payoff" in result["passed"]
+
+
+@pytest.mark.parametrize("prefixes", [("", ""), ("- ", ""), ("", "* "), ("- ", "* ")])
+def test_explicitly_unfixed(work, versions, prefixes):
+    for name, heading in [("proposal.md", "読者の期待"), ("design_specification.md", "読者の期待と回収計画")]:
+        path = work / name
+        prefix = prefixes[0 if name == "proposal.md" else 1]
+        section = f"## {heading}\n{prefix}指定なし（検討済み・固定しない）\n"
+        original = path.read_text(encoding="utf8")
+        path.write_text(original + section if name == "proposal.md" else section + original, encoding="utf8")
+    assert cli.diagnose(work, versions)["actual"] == "1.1"
 
 
 def test_new_work_and_corruption(work, versions):
@@ -160,7 +229,7 @@ def test_scan_includes_unmatched_works(work, capsys):
     (old / "_meta.md").write_text("旧作", encoding="utf8")
     assert cli.main(["--scan-all", "--novels-dir", str(work.parent), "--json"]) == 0
     current, previous = json.loads(capsys.readouterr().out)
-    assert current["state"] == "最新相当"
+    assert current["state"] == "旧版相当"
     assert previous["state"] == "適合未確認"
     assert not (old / "config.md").exists()
 
@@ -184,7 +253,7 @@ def test_cli_save_and_repeat(work, capsys):
     assert cli.main([*args, "--apply"]) == 0
     assert "backup" not in json.loads(capsys.readouterr().out)
     assert cli.main(["--scan-all", "--novels-dir", str(work.parent)]) == 0
-    assert "最新相当" in capsys.readouterr().out
+    assert "旧版相当" in capsys.readouterr().out
 
 
 def test_partial_at_intermediate_version(work, versions):
@@ -202,8 +271,7 @@ def test_partial_at_intermediate_version(work, versions):
     assert [r["state"] for r in row["history"]] == ["適合済み", "部分更新", "未適用"]
     assert row["history"][1]["applied"] == ["expectation"]
     assert row["history"][2]["remaining"] == ["payoff", "viewpoint"]
-    with (work / "design_specification.md").open("a", encoding="utf8") as out:
-        out.write("## 読者の期待と回収計画\n第1章で手紙を開く。\n")
+    add_plan(work, "兄の行方を知る。")
     row = cli.diagnose(work, versions)
     assert row["state"] == "旧版相当" and row["actual"] == "1.1"
 

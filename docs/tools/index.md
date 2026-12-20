@@ -645,6 +645,8 @@ python tools/novel_punctuation_metrics.py novels/NNN_作品名/_novel_text/novel
 
 ### `novel_work_format.py` — 作品フォーマットの版と差分
 
+1.1 では[読者の期待と回収計画](../workflow/planning.md#読者が何を待ちどこで応えるかを考える)を確認します。`--json` の `passed` で企画書の `expectation` と設計書の `payoff` を確認できます。旧作では両方とも任意です。1.0 相当の作品で企画書だけを記録すると「部分更新」と表示します。表の期待と章番号は機械で照合し、作者の合意や場面の効果は人が確かめます。
+
 「この作品は今の形式に合っている？」「作品の版を一覧にして」と頼むと、Monogatari Coach は作成時の版、前回確認した版、現在のファイルから判定した版、最新版を並べます。診断だけではどの作品も変更しません。
 
 ```powershell

@@ -37,6 +37,78 @@ def _section_state(text: str, title: str) -> str:
     return "ok" if len(bodies) == 1 and _has_content(bodies[0]) else "confirm"
 
 
+FREE = "指定なし（検討済み・固定しない）"
+
+
+def _expectation_sections(text, title):
+    parts = re.split(r"(?m)^#{1,6}[ \t]+(.+?)[ \t]*$", fmt.visible_markdown(text))
+    titles = [re.sub(r"^[\d.]+[ \t]*", "", t) for t in parts[1::2]]
+    titles.append("")
+    return [(body.strip(), titles[i + 1])
+            for i, body in enumerate(parts[2::2]) if titles[i] == title]
+
+
+_PENDING = re.compile(r"(?:確認待ち|未返答|仮説)(?:$|[\s：:（(。、])")
+
+
+def _expectation_lines(body):
+    return [re.sub(r"^[-*+]\s+", "", line.strip()) for line in body.splitlines() if line.strip()]
+
+
+def _expectation_check(title, files):
+    """合意そのものは Gate B で作者に確かめる。ここでは記録の対応だけを見る。"""
+    proposal = _expectation_sections(files["proposal.md"].text or "", "読者の期待")
+    design = files["design_specification.md"].text or ""
+    plans = _expectation_sections(design, "読者の期待と回収計画")
+    target = proposal if title == "読者の期待" else plans
+    if not target:
+        return "gap", title + " の節なし（未検討）"
+    if len(target) != 1:
+        return "confirm", title + " の節が重複"
+    body, following = target[0]
+    lines = _expectation_lines(body)
+    if any(_PENDING.match(line) for line in lines):
+        return "confirm", title + " は作者の確認待ち"
+    if not _has_content(body):
+        return "confirm", title + " は未検討"
+    if title == "読者の期待":
+        if (lines != [FREE] and any(line.startswith("指定なし") for line in lines)
+                or re.search(r"第\s*[\d〇零一二三四五六七八九十百千]+\s*章", body)):
+            return "confirm", "指定なしの表記または企画書の章番号を確認"
+        return "ok", ""
+    if not (audit.CHAPTER_OUTLINE.search(following) or re.match(r"第\d+章", following)):
+        return "confirm", "回収計画を章構成の直前に置く"
+    if len(proposal) != 1:
+        return "confirm", "企画書の読者の期待を確認"
+    expected = _expectation_lines(proposal[0][0])
+    if [FREE] in (expected, lines):
+        return ("ok", "") if lines == expected else ("confirm", "指定なしの選択が不一致")
+    rows = [[cell.strip() for cell in line.strip().strip("|").split("|")]
+            for line in body.splitlines() if line.strip()]
+    if (len(rows) < 3 or rows[0] != ["読者の期待", "提示", "最初の回収", "途中の変化", "本格的な回収"]
+            or len(rows[1]) != 5 or not all(re.fullmatch(r":?-+:?", c) for c in rows[1])):
+        return "confirm", "期待と四つの場面の表を確認"
+    if any(len(row) != 5 for row in rows):
+        return "confirm", "回収計画は5列の表だけを置き、補足は節の外に記す"
+    if sorted(r[0] for r in rows[2:]) != sorted(expected):
+        return "confirm", "企画書と回収計画の期待が不一致"
+    chapters, duplicates = audit.parse_chapter_blocks(fmt.visible_markdown(design))
+    for row in rows[2:]:
+        for cell in row[1:]:
+            refs = re.findall(r"第(\d+)章", cell)
+            event = re.sub(r"第\d+章", "", cell).strip(" ：:、。・～〜-　")
+            if _PENDING.match(event):
+                return "confirm", "回収計画の場面は作者の確認待ち"
+            if not refs or not _has_content(event) or re.fullmatch(
+                    r"(?:と|や|から|まで|及び|および|または|に|で|の|[\s、・])+",
+                    event):
+                return "confirm", "各場面に章と出来事を記す"
+            for ref in map(int, refs):
+                if ref not in chapters or ref in duplicates:
+                    return "confirm", f"回収計画の第{ref}章が存在しないか重複"
+    return "ok", ""
+
+
 def _empty_heading(text: str, label: str) -> bool:
     """同名欄をすべて確認する。別の見出しや次のラベルの値を借りない。"""
     title = {
@@ -93,6 +165,8 @@ def _check(spec, files, findings):
         if not isinstance(values, dict) or not values:
             return "confirm", "画像メタの設定なし"
     if "section" in spec:
+        if spec["section"] in {"読者の期待", "読者の期待と回収計画"}:
+            return _expectation_check(spec["section"], files)
         state = _section_state(item.text, spec["section"])
         return state, spec["section"] + (" の節なし" if state == "gap" else " の内容・重複を確認")
     hits = [f for f in findings if f.id in spec["check"]]

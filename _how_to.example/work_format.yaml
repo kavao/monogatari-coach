@@ -73,3 +73,17 @@ versions:
         when: recommended
         check: [profile_chapter_extra, profile_chapter_extra_blank]
         migration: 必要な場合のみ推奨欄を補完する
+  - version: "1.1"
+    add:
+      expectation:
+        file: proposal.md
+        section: 読者の期待
+        when: new
+        impact: author
+        migration: 作者と合意した期待か、検討した上で固定しない選択を記す
+      payoff:
+        file: design_specification.md
+        section: 読者の期待と回収計画
+        when: new
+        impact: compare
+        migration: 章構成の直前で期待ごとの場面を照合する。指定なしなら両欄を揃える
