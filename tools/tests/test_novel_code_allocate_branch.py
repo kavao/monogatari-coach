@@ -182,3 +182,100 @@ def test_compare_work_code_accepts_branch(tmp_path: Path) -> None:
 
     assert work_code(tmp_path / "051a_元") == "051a"
     assert work_code(tmp_path / "051_元") == "051"
+
+
+@pytest.mark.parametrize(
+    ("raw", "code", "branch", "label"),
+    [
+        ("051", 51, None, "051"),
+        ("051a", 51, "a", "051a"),
+        (" 051b ", 51, "b", "051b"),
+    ],
+)
+def test_parse_parent_id(raw: str, code: int, branch: str | None, label: str) -> None:
+    parsed = nca.parse_parent_id(raw)
+    assert parsed is not None
+    assert (parsed.code, parsed.branch, parsed.label) == (code, branch, label)
+
+
+@pytest.mark.parametrize("raw", ["051ab", "051A", "a051", "", None])
+def test_parse_parent_id_rejects(raw: str | None) -> None:
+    assert nca.parse_parent_id(raw) is None
+
+
+def test_verify_branch_parent_is_another_branch(tmp_path: Path) -> None:
+    novels = tmp_path / "novels"
+    _make(novels, "051_元", _config("051"))
+    _make(novels, "051a_元", _branch_config())
+    work = _make(novels, "051b_元", _branch_config(branch="b", parent_ID="051a"))
+
+    r = nca.verify_work_dir(work)
+
+    assert r["ok"], r["issues"]
+    assert r["parent_folders"] == ["051a_元"]
+    assert r["parent_id_from_config"] == "051a"
+
+
+def test_verify_branch_parent_ok_without_trunk(tmp_path: Path) -> None:
+    novels = tmp_path / "novels"
+    _make(novels, "051a_元", _branch_config())
+    work = _make(novels, "051b_元", _branch_config(branch="b", parent_ID="051a"))
+
+    r = nca.verify_work_dir(work)
+
+    assert r["ok"], r["issues"]
+    assert r["parent_folders"] == ["051a_元"]
+    assert nca.scan_novels(novels)["orphan_branches"] == ["051a_元", "051b_元"]
+
+
+def test_verify_branch_missing_immediate_parent(tmp_path: Path) -> None:
+    novels = tmp_path / "novels"
+    _make(novels, "051_元", _config("051"))
+    work = _make(novels, "051b_元", _branch_config(branch="b", parent_ID="051a"))
+
+    r = nca.verify_work_dir(work)
+
+    assert not r["ok"]
+    assert any("親フォルダ" in i and "051a" in i for i in r["issues"]), r["issues"]
+
+
+def test_verify_branch_self_parent(tmp_path: Path) -> None:
+    novels = tmp_path / "novels"
+    work = _make(novels, "051a_元", _branch_config(parent_ID="051a"))
+
+    r = nca.verify_work_dir(work)
+
+    assert not r["ok"]
+    assert any("自分自身" in i for i in r["issues"]), r["issues"]
+
+
+def test_verify_branch_self_parent_without_zero_padding(tmp_path: Path) -> None:
+    novels = tmp_path / "novels"
+    work = _make(novels, "051a_元", _branch_config(parent_ID="51a"))
+
+    r = nca.verify_work_dir(work)
+
+    assert not r["ok"]
+    assert any("自分自身" in i for i in r["issues"]), r["issues"]
+
+
+def test_verify_branch_cycle(tmp_path: Path) -> None:
+    novels = tmp_path / "novels"
+    _make(novels, "051a_元", _branch_config(parent_ID="051b"))
+    work = _make(novels, "051b_元", _branch_config(branch="b", parent_ID="051a"))
+
+    r = nca.verify_work_dir(work)
+
+    assert not r["ok"]
+    assert any("循環" in i for i in r["issues"]), r["issues"]
+
+
+def test_verify_branch_invalid_parent_id_format(tmp_path: Path) -> None:
+    novels = tmp_path / "novels"
+    _make(novels, "051_元", _config("051"))
+    work = _make(novels, "051a_元", _branch_config(parent_ID="051ab"))
+
+    r = nca.verify_work_dir(work)
+
+    assert not r["ok"]
+    assert any("形式が不正" in i for i in r["issues"]), r["issues"]

@@ -60,6 +60,8 @@ BRANCH_TABLE_RE = _table_value_re("branch")
 PARENT_ID_TABLE_RE = _table_value_re("parent_ID")
 BRANCH_REASON_TABLE_RE = _table_value_re("branch_reason")
 BRANCH_REASONS = ("revision", "compare")
+PARENT_ID_RE = re.compile(r"^(?P<code>\d+)(?P<branch>[a-z])?$")
+_PARENT_CYCLE_HOPS = 26
 
 
 @dataclass(frozen=True)
@@ -74,6 +76,19 @@ class FolderName:
     @property
     def label(self) -> str:
         """表示用の番号（051 / 051a）。"""
+        return f"{self.digits}{self.branch or ''}"
+
+
+@dataclass(frozen=True)
+class ParentId:
+    """config.md の parent_ID（051 / 051a）。digits はゼロ埋めを保つ。"""
+
+    code: int
+    digits: str
+    branch: str | None
+
+    @property
+    def label(self) -> str:
         return f"{self.digits}{self.branch or ''}"
 
 
@@ -104,8 +119,22 @@ def read_table_value(text: str, pattern: re.Pattern[str]) -> str | None:
     return value or None
 
 
-def find_trunk_folders(novels_root: Path, code: int) -> list[Path]:
-    """同じ code の元（枝なし）フォルダを列挙する。"""
+def parse_parent_id(raw: str | None) -> ParentId | None:
+    """parent_ID を解析する。規則外（051ab / 051A など）は None。"""
+    if raw is None:
+        return None
+    m = PARENT_ID_RE.fullmatch(raw.strip())
+    if not m:
+        return None
+    return ParentId(
+        code=int(m.group("code")),
+        digits=m.group("code"),
+        branch=m.group("branch"),
+    )
+
+
+def find_parent_folders(novels_root: Path, code: int, branch: str | None) -> list[Path]:
+    """同じ code かつ同じ枝（None は無印）のフォルダを列挙する。"""
     if not novels_root.is_dir():
         return []
     found: list[Path] = []
@@ -113,9 +142,39 @@ def find_trunk_folders(novels_root: Path, code: int) -> list[Path]:
         if not child.is_dir():
             continue
         parsed = parse_folder_name(child.name)
-        if parsed and parsed.code == code and parsed.branch is None:
+        if parsed and parsed.code == code and parsed.branch == branch:
             found.append(child)
     return found
+
+
+def find_trunk_folders(novels_root: Path, code: int) -> list[Path]:
+    """同じ code の元（枝なし）フォルダを列挙する。"""
+    return find_parent_folders(novels_root, code, None)
+
+
+def parent_cycle(work: Path, novels_root: Path) -> list[str] | None:
+    """parent_ID の鎖が循環していればラベル列（閉じる側の繰り返しを含む）。なければ None。"""
+    seen: list[str] = []
+    current = work
+    for _ in range(_PARENT_CYCLE_HOPS + 2):
+        parsed = parse_folder_name(current.name)
+        if parsed is None:
+            return None
+        if parsed.label in seen:
+            return seen + [parsed.label]
+        seen.append(parsed.label)
+        if parsed.branch is None:
+            return None
+        config = current / "config.md"
+        body = config.read_text(encoding="utf-8") if config.is_file() else ""
+        parent = parse_parent_id(read_table_value(body, PARENT_ID_TABLE_RE))
+        if parent is None:
+            return None
+        folders = find_parent_folders(novels_root, parent.code, parent.branch)
+        if not folders:
+            return None
+        current = folders[0]
+    return None
 
 
 def repo_root_from_start(start: Path | None) -> Path:
@@ -279,10 +338,34 @@ def verify_work_dir(work: Path) -> dict[str, Any]:
         else:
             if parent_raw is None:
                 issues.append("改訂枝の config.md に parent_ID がありません")
-            elif not parent_raw.isdigit() or int(parent_raw) != folder_code:
-                issues.append(
-                    f"parent_ID ({parent_raw}) がフォルダ名の先頭番号 ({folder_code}) と一致しません"
-                )
+            else:
+                parent = parse_parent_id(parent_raw)
+                if parent is None:
+                    issues.append(
+                        f"parent_ID の形式が不正です（期待: 051 または 051a）: {parent_raw!r}"
+                    )
+                elif parent.code != folder_code:
+                    issues.append(
+                        f"parent_ID ({parent_raw}) がフォルダ名の先頭番号 ({folder_code}) と一致しません"
+                    )
+                elif parent.branch == parsed.branch:
+                    issues.append(f"parent_ID ({parent_raw}) が自分自身を指しています")
+                else:
+                    found_parents = find_parent_folders(work.parent, parent.code, parent.branch)
+                    parent_folders = [p.name for p in found_parents]
+                    kind = "元フォルダ" if parent.branch is None else "親フォルダ"
+                    if not found_parents:
+                        issues.append(
+                            f"同じ番号の{kind}（{parent.label}_…）が {work.parent.as_posix()} にありません"
+                        )
+                    elif len(found_parents) > 1:
+                        warnings.append(
+                            f"同じ番号の{kind}が複数あります（どれが親か parent の名前で確かめる）: "
+                            + ", ".join(parent_folders)
+                        )
+                    cycle = parent_cycle(work, work.parent)
+                    if cycle:
+                        issues.append("parent_ID が循環しています: " + " → ".join(cycle))
             if branch_reason is None:
                 issues.append(
                     "改訂枝の config.md に branch_reason（revision / compare）がありません"
@@ -290,17 +373,6 @@ def verify_work_dir(work: Path) -> dict[str, Any]:
             elif branch_reason not in BRANCH_REASONS:
                 issues.append(
                     f"branch_reason が未知の値です（revision / compare）: {branch_reason!r}"
-                )
-            trunks = find_trunk_folders(work.parent, parsed.code)
-            parent_folders = [t.name for t in trunks]
-            if not trunks:
-                issues.append(
-                    f"同じ番号の元フォルダ（{parsed.digits}_…）が {work.parent.as_posix()} にありません"
-                )
-            elif len(trunks) > 1:
-                warnings.append(
-                    "同じ番号の元フォルダが複数あります（どれが元か parent の名前で確かめる）: "
-                    + ", ".join(parent_folders)
                 )
         # 同じ code かつ同じ branch の兄弟
         same = [
@@ -446,9 +518,12 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"OK: {r['path']}")
                 print(f"  novel_ID / フォルダ番号: {r.get('novel_id_from_config')}")
                 if r.get("folder_branch"):
+                    parent_id = r.get("parent_id_from_config") or ""
+                    parent_kind = "親" if parent_id and not parent_id.isdigit() else "元"
                     print(
-                        f"  改訂枝: {r['label']}（parent_ID {r.get('parent_id_from_config')}, "
-                        f"branch_reason {r.get('branch_reason')}, 元: {', '.join(r.get('parent_folders') or [])}）"
+                        f"  改訂枝: {r['label']}（parent_ID {parent_id}, "
+                        f"branch_reason {r.get('branch_reason')}, "
+                        f"{parent_kind}: {', '.join(r.get('parent_folders') or [])}）"
                     )
                 if r.get("has_alias_heading"):
                     print("  資料上の別名: 見出しあり")

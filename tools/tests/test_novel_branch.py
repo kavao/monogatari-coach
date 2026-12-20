@@ -281,17 +281,99 @@ def test_apply_requires_reason(novels: Path) -> None:
     assert not (novels / "051a_元").exists()
 
 
-def test_refuses_branch_of_branch_and_existing(novels: Path) -> None:
+def test_refuses_existing_and_bad_branch_letter(novels: Path) -> None:
     trunk = _trunk(novels)
     nb.apply_fork(nb.build_fork_plan(trunk, novels_root=novels, reason="revision"), novels_root=novels)
-    with pytest.raises(nb.BranchError) as e:
-        nb.build_fork_plan(novels / "051a_元", novels_root=novels, reason="revision")
-    assert e.value.code == "BRANCH_OF_BRANCH"
     with pytest.raises(nb.BranchError) as e:
         nb.build_fork_plan(trunk, novels_root=novels, reason="revision", branch="a")
     assert e.value.code == "BRANCH_EXISTS"
     with pytest.raises(nb.BranchError):
         nb.build_fork_plan(trunk, novels_root=novels, branch="ab")
+
+
+def test_fork_from_branch_creates_next_letter(novels: Path) -> None:
+    trunk = _trunk(novels)
+    nb.apply_fork(nb.build_fork_plan(trunk, novels_root=novels, reason="revision"), novels_root=novels)
+    parent = novels / "051a_元"
+    plan = nb.build_fork_plan(parent, novels_root=novels, reason="compare")
+    assert plan.label == "051b"
+    assert plan.parent_label == "051a"
+    result = nb.apply_fork(plan, novels_root=novels, note="aから比較", today="2026-12-20")
+    child = novels / "051b_元"
+    assert result["verify"]["ok"], result["verify"]
+    config = (child / "config.md").read_text(encoding="utf-8")
+    assert "| branch | b |" in config
+    assert "| parent_ID | 051a |" in config
+    assert config.count("| branch |") == 1
+    assert config.count("| parent_ID |") == 1
+    child_meta = (child / "_meta.md").read_text(encoding="utf-8")
+    assert "`novels/051a_元`" in child_meta
+    assert "parent_ID 051a" in child_meta
+    assert "その親 051" in child_meta
+    assert "051a_元` を作った" not in child_meta
+    parent_meta = (parent / "_meta.md").read_text(encoding="utf-8")
+    assert "`novels/051b_元` を作った" in parent_meta
+    assert "`novels/051_元`" in parent_meta
+
+
+def test_second_fork_from_trunk_uses_next_letter_not_lineage(novels: Path) -> None:
+    trunk = _trunk(novels)
+    nb.apply_fork(nb.build_fork_plan(trunk, novels_root=novels, reason="revision"), novels_root=novels)
+    plan = nb.build_fork_plan(trunk, novels_root=novels, reason="compare")
+    assert plan.label == "051b"
+    assert plan.parent_label == "051"
+    nb.apply_fork(plan, novels_root=novels, today="2026-12-20")
+    config = (novels / "051b_元" / "config.md").read_text(encoding="utf-8")
+    assert "| parent_ID | 051 |" in config
+    assert "| branch | b |" in config
+
+
+def test_fork_from_branch_ok_when_trunk_duplicated(novels: Path) -> None:
+    trunk = _trunk(novels)
+    nb.apply_fork(nb.build_fork_plan(trunk, novels_root=novels, reason="revision"), novels_root=novels)
+    other = novels / "051_別作品"
+    other.mkdir()
+    (other / "config.md").write_text(_CONFIG.format(metron="OFF"), encoding="utf-8")
+    plan = nb.build_fork_plan(novels / "051a_元", novels_root=novels, reason="compare")
+    assert plan.label == "051b"
+    assert plan.parent_label == "051a"
+
+
+def test_refuses_ambiguous_parent_branch(novels: Path) -> None:
+    trunk = _trunk(novels)
+    nb.apply_fork(nb.build_fork_plan(trunk, novels_root=novels, reason="revision"), novels_root=novels)
+    other = novels / "051a_別"
+    other.mkdir()
+    (other / "config.md").write_text(
+        "## 基本情報\n\n| novel_ID | 051 |\n| branch | a |\n| parent_ID | 051 |\n"
+        "| branch_reason | compare |\n| 作品名 | 別 |\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(nb.BranchError) as e:
+        nb.build_fork_plan(novels / "051a_元", novels_root=novels, reason="compare")
+    assert e.value.code == "AMBIGUOUS_PARENT"
+
+
+def test_branch_config_upsert_replaces_and_fills_missing() -> None:
+    text = (
+        "## 基本情報\n\n| novel_ID | 051 |\n| branch | a |\n| parent_ID | 051 |\n"
+        "| branch_reason | revision |\n| 作品名 | 元 |\n"
+    )
+    out = nb.branch_config_text(text, branch="b", parent_label="051a", reason="compare", source_branch="a")
+    assert "| branch | b |" in out
+    assert "| parent_ID | 051a |" in out
+    assert "| branch_reason | compare |" in out
+    assert out.count("| branch |") == 1
+    assert out.count("| parent_ID |") == 1
+    missing = "## 基本情報\n\n| novel_ID | 051 |\n| branch | a |\n| branch_reason | revision |\n| 作品名 | 元 |\n"
+    filled = nb.branch_config_text(missing, branch="b", parent_label="051a", reason="compare", source_branch="a")
+    assert "| parent_ID | 051a |" in filled
+    assert filled.count("| parent_ID |") == 1
+    assert "| branch | b |" in filled
+    crlf = text.replace("\n", "\r\n")
+    out_crlf = nb.branch_config_text(crlf, branch="b", parent_label="051a", reason="compare", source_branch="a")
+    assert out_crlf.count("| branch |") == 1
+    assert "| branch | b |" in out_crlf.replace("\r\n", "\n")
 
 
 def test_cli_dry_run_by_default(novels: Path, capsys) -> None:
@@ -376,13 +458,13 @@ def test_refuses_fork_when_trunk_code_is_duplicated(novels: Path) -> None:
 
 def test_branch_config_rows_follow_novel_id_even_after_blank_line() -> None:
     text = "## 基本情報\n\n| novel_ID | 051 |\n| 作品名 | 元 |\n"
-    out = nb.branch_config_text(text, branch="a", parent_digits="051", reason="revision")
+    out = nb.branch_config_text(text, branch="a", parent_label="051", reason="revision")
     assert out == (
         "## 基本情報\n\n| novel_ID | 051 |\n| branch | a |\n| parent_ID | 051 |\n"
         "| branch_reason | revision |\n| 作品名 | 元 |\n"
     )
     crlf = text.replace("\n", "\r\n")
-    out_crlf = nb.branch_config_text(crlf, branch="a", parent_digits="051", reason="revision")
+    out_crlf = nb.branch_config_text(crlf, branch="a", parent_label="051", reason="revision")
     assert "| novel_ID | 051 |\r\n| branch | a |\r\n" in out_crlf
 
 

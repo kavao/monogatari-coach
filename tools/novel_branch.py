@@ -19,8 +19,9 @@ Monogatari Coach — 改訂枝（作品分岐）の作成・一覧・差分。
   lock、移行中の印は、どの範囲でも写さない。写すと未計測の本文が計測済みに見える。
 - 評価（`_reader/` の中身）、旧版（`_novel_text_backup/`）、画像の実体、CHRONOS の記録、出版の lock と出力、
   圧縮ファイルは、`--include` で明示したときだけ写す。
-- 枝の config.md の基本情報表へ branch / parent_ID / branch_reason を足す。METRON / CHRONOS / AUDIT_LOG は
-  元の値を引き継ぐ。METRON ON なら空の `_work/metron/` だけ用意する（計測済みにはしない）。
+- 枝の config.md の基本情報表へ branch / parent_ID / branch_reason を upsert する。parent_ID は親の
+  ラベル（051 または 051a）。METRON / CHRONOS / AUDIT_LOG は元の値を引き継ぐ。METRON ON なら空の
+  `_work/metron/` だけ用意する（計測済みにはしない）。親は無印でも既存の改訂枝でもよい。
 - 枝と元の `_meta.md` の「1. 執筆フェーズ・ステータス」節へ `### 改訂枝` を足す。元は書く前に
   `_novel_text_backup/_meta_vNNN.md` へ退避し、ストーリー反映と同じ排他を取る。
 - 反映（promote）・取り込み（absorb）は第2版。第1版の着地は並存。
@@ -223,6 +224,7 @@ class ForkPlan:
     target: str
     label: str
     branch: str
+    parent_label: str
     scope: str
     reason: str | None
     includes: list[str]
@@ -295,23 +297,30 @@ def build_fork_plan(
         raise BranchError("BAD_REASON", f"--reason は revision（改訂）か compare（比較）: {reason}")
     parsed = nca.parse_folder_name(trunk.name)
     if parsed is None:
-        raise BranchError("BAD_TRUNK", f"元フォルダの名前が採番規則に一致しません: {trunk.name}")
+        raise BranchError("BAD_TRUNK", f"親フォルダの名前が採番規則に一致しません: {trunk.name}")
     if parsed.branch:
-        raise BranchError(
-            "BRANCH_OF_BRANCH",
-            f"{trunk.name} は改訂枝です。枝からは分岐しません（元 {parsed.digits}_… から分岐する）",
-        )
+        parents = nca.find_parent_folders(novels_root, parsed.code, parsed.branch)
+        if len(parents) > 1:
+            raise BranchError(
+                "AMBIGUOUS_PARENT",
+                f"番号 {parsed.label} の親フォルダが複数あります（{', '.join(p.name for p in parents)}）。"
+                "どれが親か決まらないので分岐しません。フォルダのパスで一つに決める",
+            )
+    else:
+        trunks = nca.find_trunk_folders(novels_root, parsed.code)
+        if len(trunks) > 1:
+            raise BranchError(
+                "AMBIGUOUS_TRUNK",
+                f"番号 {parsed.digits} の元フォルダが複数あります（{', '.join(t.name for t in trunks)}）。"
+                "どれが元か決まらないので分岐しません。先に番号の重複を解消する"
+                "（一方を novel_code_allocate の next で採番し直し、config.md の表と「資料上の別名」を揃える）",
+            )
     verified = nca.verify_work_dir(trunk)
     if not verified.get("ok"):
-        raise BranchError("TRUNK_NOT_VERIFIED", "元フォルダの verify が通りません: " + "; ".join(verified.get("issues") or []))
-    trunks = nca.find_trunk_folders(novels_root, parsed.code)
-    if len(trunks) > 1:
-        # parent_ID は番号だけなので、同じ番号の元が複数あると枝の元が決まらず、枝の文字も取り合いになる
+        role = "親" if parsed.branch else "元"
         raise BranchError(
-            "AMBIGUOUS_TRUNK",
-            f"番号 {parsed.digits} の元フォルダが複数あります（{', '.join(t.name for t in trunks)}）。"
-            "どれが元か決まらないので分岐しません。先に番号の重複を解消する"
-            "（一方を novel_code_allocate の next で採番し直し、config.md の表と「資料上の別名」を揃える）",
+            "TRUNK_NOT_VERIFIED",
+            f"{role}フォルダの verify が通りません: " + "; ".join(verified.get("issues") or []),
         )
 
     if branch is None:
@@ -337,6 +346,7 @@ def build_fork_plan(
         target=target.as_posix(),
         label=f"{parsed.digits}{branch}",
         branch=branch,
+        parent_label=parsed.label,
         scope=scope,
         reason=reason,
         includes=includes,
@@ -450,9 +460,42 @@ def _self_references(trunk: Path, plan: ForkPlan) -> list[dict[str, Any]]:
 # ── 書き込み ─────────────────────────────────────────────────────────────
 
 
-def branch_config_text(text: str, *, branch: str, parent_digits: str, reason: str) -> str:
-    """基本情報表の novel_ID 行の直後へ branch / parent_ID / branch_reason を足す。"""
-    if nca.read_table_value(text, nca.BRANCH_TABLE_RE) or nca.read_table_value(text, nca.PARENT_ID_TABLE_RE):
+def _replace_table_value(text: str, key: str, value: str) -> tuple[str, bool]:
+    """表の既存行の値だけを置換する。行が無ければ (text, False)。
+
+    Windows の CRLF では行末の `\\r` が `$` の直前に残るので、空白だけではなく `\\r` も許す。
+    """
+    pattern = re.compile(
+        rf"^(\s*\|\s*{re.escape(key)}\s*\|\s*)([^|]*?)(\s*\|)([ \t]*\r?)$",
+        re.MULTILINE | re.IGNORECASE,
+    )
+    m = pattern.search(text)
+    if not m:
+        return text, False
+    return text[: m.start()] + f"{m.group(1)}{value}{m.group(3)}{m.group(4)}" + text[m.end() :], True
+
+
+def branch_config_text(
+    text: str,
+    *,
+    branch: str,
+    reason: str,
+    parent_label: str | None = None,
+    parent_digits: str | None = None,
+    source_branch: str | None = None,
+) -> str:
+    """基本情報表の branch / parent_ID / branch_reason を upsert する。
+
+    無印から切るときは無い行を novel_ID の直後へ足す。親が枝のときは既存行の値を置換し、
+    欠けている行だけ足す。無印にすでに branch / parent_ID があるときは CONFIG_HAS_BRANCH。
+    parent_digits は parent_label の別名（既存呼び出し互換）。
+    """
+    label = parent_label if parent_label is not None else parent_digits
+    if not label:
+        raise BranchError("NO_PARENT", "parent_label がありません")
+    has_branch = nca.read_table_value(text, nca.BRANCH_TABLE_RE)
+    has_parent = nca.read_table_value(text, nca.PARENT_ID_TABLE_RE)
+    if source_branch is None and (has_branch is not None or has_parent is not None):
         raise BranchError("CONFIG_HAS_BRANCH", "元の config.md にすでに branch / parent_ID 行があります")
     newline = "\r\n" if "\r\n" in text else "\n"
     # 新規作品の印（META_FORM）は枝へ引き継がない。枝の作成は新規起こしではない
@@ -460,14 +503,18 @@ def branch_config_text(text: str, *, branch: str, parent_digits: str, reason: st
     from novel_meta_check import strip_meta_form_text
 
     text = strip_meta_form_text(text)
+    values = {"branch": branch, "parent_ID": label, "branch_reason": reason}
+    missing: list[str] = []
+    for key, value in values.items():
+        text, found = _replace_table_value(text, key, value)
+        if not found:
+            missing.append(key)
+    if not missing:
+        return text
     m = nca.NOVEL_ID_TABLE_RE.search(text)
     if not m:
         raise BranchError("CONFIG_NO_ID", "config.md に | novel_ID | NNN | 行がありません")
-    rows = (
-        f"| branch | {branch} |{newline}"
-        f"| parent_ID | {parent_digits} |{newline}"
-        f"| branch_reason | {reason} |"
-    )
+    rows = newline.join(f"| {key} | {values[key]} |" for key in missing)
     # NOVEL_ID_TABLE_RE は先頭・末尾の \s* が前後の空行や改行まで食うので、行は "novel_ID" の位置から探す
     end = text.find("\n", text.index("novel_ID", m.start()))
     if end == -1:
@@ -543,6 +590,22 @@ def _drop_branch_record(text: str) -> str:
     return "\n".join(out)
 
 
+def _parent_role(label: str) -> str:
+    """無印親は「元」、枝親は「親」。"""
+    return "親" if re.fullmatch(r"\d+[a-z]", label or "") else "元"
+
+
+def _origin_meta_line(plan: ForkPlan, trunk_name: str) -> str:
+    if _parent_role(plan.parent_label) == "元":
+        return f"- **元**: `novels/{trunk_name}`（旧版として残す）"
+    grand = None
+    parent_config = Path(plan.trunk) / "config.md"
+    if parent_config.is_file():
+        grand = nca.read_table_value(parent_config.read_text(encoding="utf-8"), nca.PARENT_ID_TABLE_RE)
+    extra = f"（parent_ID {plan.parent_label}、その親 {grand}）" if grand else f"（parent_ID {plan.parent_label}）"
+    return f"- **元**: `novels/{trunk_name}`{extra}"
+
+
 def _branch_meta_lines(plan: ForkPlan, trunk_name: str, note: str | None, today: str) -> list[str]:
     reason = plan.reason or ""
     extra = "、".join(LAYER_LABELS[i] for i in plan.includes) or "なし"
@@ -552,7 +615,7 @@ def _branch_meta_lines(plan: ForkPlan, trunk_name: str, note: str | None, today:
         else f"METRON {plan.flags.get('METRON')}"
     )
     return [
-        f"- **元**: `novels/{trunk_name}`（旧版として残す）",
+        _origin_meta_line(plan, trunk_name),
         f"- **切った日**: {today}",
         f"- **理由**: {reason}（{REASON_LABELS.get(reason, '')}）— {note or '（未記入。時期や状況の変化を口語で書く）'}",
         f"- **写した範囲**: {plan.scope}（{SCOPE_LABELS[plan.scope]}）。追加: {extra}",
@@ -586,8 +649,6 @@ def apply_fork(plan: ForkPlan, *, novels_root: Path, note: str | None = None, to
         raise BranchError("TARGET_EXISTS", f"同じ名前のフォルダがすでにあります: {target.name}")
     if staging.exists():
         raise BranchError("STAGING_EXISTS", f"前回の途中の複製が残っています（中を確かめてから消す）: {staging.as_posix()}")
-    trunk_parsed = nca.parse_folder_name(trunk.name)
-    assert trunk_parsed is not None
 
     from novel_meta_check import MetaError, _StoryReflectionGuard
 
@@ -597,7 +658,7 @@ def apply_fork(plan: ForkPlan, *, novels_root: Path, note: str | None = None, to
     trunk_meta_status = "未記録"
     try:
         with _StoryReflectionGuard(trunk):
-            _copy_into_staging(plan, trunk, staging, trunk_parsed.digits, note, today)
+            _copy_into_staging(plan, trunk, staging, note, today)
             rename_retry(staging, target)
             created = True
             try:
@@ -631,7 +692,7 @@ def apply_fork(plan: ForkPlan, *, novels_root: Path, note: str | None = None, to
     }
 
 
-def _copy_into_staging(plan: ForkPlan, trunk: Path, staging: Path, parent_digits: str, note: str | None, today: str) -> None:
+def _copy_into_staging(plan: ForkPlan, trunk: Path, staging: Path, note: str | None, today: str) -> None:
     staging.mkdir()
     for entry in plan.copies:
         src = trunk / entry.rel
@@ -642,8 +703,15 @@ def _copy_into_staging(plan: ForkPlan, trunk: Path, staging: Path, parent_digits
         (staging / name).mkdir(exist_ok=True)
     config = staging / "config.md"
     raw = config.read_bytes().decode("utf-8")
+    parent_parsed = nca.parse_folder_name(trunk.name)
     config.write_bytes(
-        branch_config_text(raw, branch=plan.branch, parent_digits=parent_digits, reason=plan.reason or "").encode("utf-8")
+        branch_config_text(
+            raw,
+            branch=plan.branch,
+            parent_label=plan.parent_label,
+            reason=plan.reason or "",
+            source_branch=parent_parsed.branch if parent_parsed else None,
+        ).encode("utf-8")
     )
     meta = staging / "_meta.md"
     if meta.is_file():
@@ -704,6 +772,7 @@ def list_branches(novels_root: Path, code: int | None = None) -> list[dict[str, 
                     "folder": e["folder"],
                     "role": "改訂枝" if e["branch"] else "元",
                     "branch_reason": v.get("branch_reason"),
+                    "parent_ID": v.get("parent_id_from_config"),
                     "verify_ok": v.get("ok"),
                     "issues": v.get("issues"),
                 }
@@ -823,8 +892,10 @@ def print_plan(plan: ForkPlan, root: Path) -> None:
         except ValueError:
             return p
 
-    print(f"元      : {rel(plan.trunk)}")
+    role = _parent_role(plan.parent_label)
+    print(f"{role}      : {rel(plan.trunk)}")
     print(f"改訂枝  : {rel(plan.target)}（{plan.label}）")
+    print(f"親ラベル: {plan.parent_label}（親子は parent_ID。枝の文字は空き枠）")
     print(f"範囲    : {plan.scope}（{SCOPE_LABELS[plan.scope]}）  追加: {', '.join(plan.includes) or 'なし'}")
     print(f"理由    : {plan.reason or '未指定'}")
     print(f"引き継ぐ: " + ", ".join(f"{k} {v}" for k, v in plan.flags.items()))
@@ -847,7 +918,7 @@ def print_plan(plan: ForkPlan, root: Path) -> None:
         if len(plan.skipped) > 30:
             print(f"  …ほか {len(plan.skipped) - 30} 件")
     if plan.self_references:
-        print("\n元フォルダ名を書いているファイル（書き換えない。必要なら枝で直す）:")
+        print("\n親フォルダ名を書いているファイル（書き換えない。必要なら枝で直す）:")
         for h in plan.self_references:
             print(f"  {h['rel']}（{h['count']} か所）")
     for w in plan.warnings:
@@ -908,8 +979,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--novels-dir", type=Path, default=None, help="novels ディレクトリ（既定: リポジトリルート/novels）")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_fork = sub.add_parser("fork", help="元から改訂枝を作る（既定は dry-run）")
-    p_fork.add_argument("--from", dest="source", required=True, help="元フォルダ（novels/051_タイトル）か番号（051）")
+    p_fork = sub.add_parser("fork", help="親から改訂枝を作る（既定は dry-run）")
+    p_fork.add_argument(
+        "--from",
+        dest="source",
+        required=True,
+        help="親フォルダ（novels/051_タイトル または novels/051a_タイトル）か番号（051 / 051a）",
+    )
     p_fork.add_argument("--scope", choices=SCOPES, default=DEFAULT_SCOPE, help=f"範囲（既定 {DEFAULT_SCOPE}）")
     p_fork.add_argument("--reason", choices=nca.BRANCH_REASONS, default=None, help="revision（改訂）/ compare（比較）")
     p_fork.add_argument("--note", default=None, help="改訂の理由を口語で（_meta.md に残す）")
@@ -960,7 +1036,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(json.dumps(result, ensure_ascii=False, indent=2))
             else:
                 print(f"作りました: {result['target']}（{result['copied_files']} ファイル / {_human(result['copy_bytes'])}）")
-                print(f"元の _meta.md: {result['trunk_meta']}")
+                print(f"{_parent_role(plan.parent_label)}の _meta.md: {result['trunk_meta']}")
                 v = result["verify"]
                 print("verify: " + ("OK" if v.get("ok") else "NG " + "; ".join(v.get("issues") or [])))
                 for w in result["warnings"]:
@@ -984,7 +1060,8 @@ def main(argv: list[str] | None = None) -> int:
                 for r in rows:
                     mark = "OK" if r["verify_ok"] else "NG"
                     reason = f" {r['branch_reason']}" if r["branch_reason"] else ""
-                    print(f"  {r['role']:<4} {r['folder']}{reason}  verify {mark}")
+                    parent = f" parent {r['parent_ID']}" if r.get("parent_ID") else ""
+                    print(f"  {r['role']:<4} {r['folder']}{reason}{parent}  verify {mark}")
                     for issue in (r["issues"] or []) if not r["verify_ok"] else []:
                         print(f"      - {issue}")
             return 0

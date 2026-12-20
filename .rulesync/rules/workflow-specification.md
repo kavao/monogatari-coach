@@ -128,7 +128,7 @@ ON の新規場面は「執筆接続の起動判定」に従い `prepare` から
 
 - **フォルダ名**: `^(?P<code>\d+)(?P<branch>[a-z])?_(?P<title>.+)$`。枝は数字の直後の英小文字1文字（`051a_タイトル`）。`051ab_`・`051A_` は不正（scan の `invalid_branch`）、`051_a_タイトル` は元（題が `a_タイトル`）。解析は `novel_code_allocate.parse_folder_name()` 一か所で持ち、ほかのツールはそれを使う。
 - **採番**: `next_code` は数字の最大 + 1 のまま。枝は番号を消費しない。重複は同じ code かつ同じ branch のときだけ。同じ code の元が無い枝は `orphan_branches`。
-- **config.md の基本情報表**（枝だけ）: `| branch | a |`・`| parent_ID | 051 |`・`| branch_reason | revision または compare |`。`novel_ID` は数字のまま。`verify` は、フォルダの枝と `branch` の一致、`parent_ID` と番号の一致、`branch_reason` の値、同じ番号の元フォルダの存在を見る。元に `branch` / `parent_ID` 行があればエラー。
+- **config.md の基本情報表**（枝だけ）: `| branch | a |`・`| parent_ID | 051 または 051a |`・`| branch_reason | revision または compare |`。`novel_ID` は数字のまま。`parent_ID` は直近の親ラベル（無印は数字だけ、枝親は `051a`）。`verify` は、フォルダの枝と `branch` の一致、`parent_ID` の形式と番号の一致、自己参照・循環の禁止、`branch_reason` の値、**直近親フォルダ**の存在を見る（無印の欠落は scan の `orphan_branches` 警告。枝の verify は無印を必須にしない）。無印に `branch` / `parent_ID` 行があればエラー。既存の `| parent_ID | 051 |` はそのまま有効。
 - **層と範囲**:
 
   | 範囲 | 写す層 |
@@ -140,7 +140,7 @@ ON の新規場面は「執筆接続の起動判定」に従い `prepare` から
   - どの範囲でも写さない: `_work/`・`_writing/`・`_metron/`・`_story_reflection_op.*`・`_story_work/`・`_reader/_work/`・`_reader/_sr_staging/`・キャッシュ・lock・隠しファイル。
   - `--include` で明示したときだけ写す: `reader`（`_reader/` の中身）・`backup`（`_novel_text_backup/`）・`images`・`chronos`・`publication`（`book.lock.yaml`・`_publication_output/`）・`archives`。骨格の範囲では `source`・`references` も。
   - `_novel_text/` と `_reader/` は写さないときも空で用意する。METRON ON なら空の `_work/metron/` だけ用意する。
-- **書くもの**: 枝の config に上の3行（METRON / CHRONOS / AUDIT_LOG は元の値のまま）。枝と元の `_meta.md` の「1. 執筆フェーズ・ステータス」節の中に `### 改訂枝`（`##` の並びは変えない。古い形の `_meta.md` では末尾の `## 改訂枝`）。元の `_meta.md` は `_novel_text_backup/_meta_vNNN.md` へ退避してから1行足す。複製から元への記録まで、ストーリー反映と同じ排他を持つ。元のストーリー反映が途中なら `TRUNK_BUSY` で作らない。同じ番号の元フォルダが複数ある番号（既存の重複）からは `AMBIGUOUS_TRUNK` で作らない（`parent_ID` で元が決まらないため。止まったあとはスキル `novel-code-allocate` で一方を採番し直し、`config.md` の表と「資料上の別名」を揃えてから分岐する）。改訂枝の作成は Gate B の再実施ではない。枝の `_meta.md` に selected・見せ方軸・表現ミックスが無ければ、本文を書く前に契約を入れるかを作者へ確認する。比較用の枝にだけ入れると元との比較条件が変わる。断ったら §3.5 に見送りを残す（手順は `novel-project-readiness`「既存作の現行化」）。枝の `### 改訂枝` には、写す前の進捗の記述が元の時点のものであることと、枝に無い層を書く。複製は `novels/.<枝>.forking` に作ってから名前を替える。
+- **書くもの**: 枝の config に上の3行を upsert（METRON / CHRONOS / AUDIT_LOG は親の値のまま）。枝と親の `_meta.md` の「1. 執筆フェーズ・ステータス」節の中に `### 改訂枝`（`##` の並びは変えない。古い形の `_meta.md` では末尾の `## 改訂枝`）。親の `_meta.md` は `_novel_text_backup/_meta_vNNN.md` へ退避してから1行足す。複製から親への記録まで、ストーリー反映と同じ排他を持つ。親のストーリー反映が途中なら `TRUNK_BUSY` で作らない。親は無印でも既存の改訂枝でもよい。次の枝文字は同じ番号の空き枠（`a`–`z`）であり家系ではない（親子は `parent_ID`）。無印が複数ある番号から無印を親にするときは `AMBIGUOUS_TRUNK`。同じ枝文字のフォルダが複数あるときは `AMBIGUOUS_PARENT`。無印が重複していても、枝をパスで指定しての fork は止めない。止まったあとはスキル `novel-code-allocate` で一方を採番し直し、`config.md` の表と「資料上の別名」を揃えてから分岐する。改訂枝の作成は Gate B の再実施ではない。枝の `_meta.md` に selected・見せ方軸・表現ミックスが無ければ、本文を書く前に契約を入れるかを作者へ確認する。比較用の枝にだけ入れると元との比較条件が変わる。断ったら §3.5 に見送りを残す（手順は `novel-project-readiness`「既存作の現行化」）。枝の `### 改訂枝` には直近親を書き、親が枝ならその `parent_ID` を1ホップ添える。写す前の進捗の記述が親の時点のものであることと、枝に無い層を書く。複製は `novels/.<枝>.forking` に作ってから名前を替える。
 - **差分**（`diff`）: 層 `canon`・`design`・`profile`・`text` ごとに内容差と片方だけのファイル、本文の章別・合計文字数、設計書・人物表の見出し・番号項・欄の数。`_reader/` は件数だけ。
 - **第1版に無いもの**: 枝から元への反映（promote）・章単位の取り込み（absorb）・元から枝への追従。仕様の案は計画書 §6。
 
