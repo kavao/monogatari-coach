@@ -20,13 +20,30 @@
 
 | モード | 指示文（例） | 保存先 | 点数の意味 |
 |--------|-------------|--------|------------|
-| First Reader（足切り） | `第1章を足切り判定してください。` | `_reader/YYYYMMDD_HHMM.md` | 6項目100点（足切り用） |
+| First Reader（足切り） | `第1章を足切り判定してください。` / `評価して` | `_reader/YYYYMMDD_HHMM.md` | 6項目100点（足切り用） |
 | Interest Check | `一般読者視点で興味判定してください。` | `_reader/interest_YYYYMMDD.md` | なし（継続読了 / 離脱） |
 | Editor Score | `Editor Scoreで採点してください。` | `_reader/score_YYYYMMDD_HHMM.md` | 5項目100点（改善優先度用） |
 | Consistency Audit | `設定資料の一貫性を監査して` / `本文の一貫性を監査して` | `_reader/consistency_design_YYYYMMDD_HHMM.md` / `_reader/consistency_text_YYYYMMDD_HHMM.md` | なし（表形式） |
 | Synopsis（前処理） | `あらすじを作成してください。` | `_reader/synopsis_YYYYMMDD.md` | なし |
 | Reader Walk（読み進み） | `第1章から読み進めて` | `_reader/walk/<session_id>/journal.md` | なし（感想＋任意の反応メタデータ） |
 | 用語照合 | `用語を照合してください。` | `_reader/terminology_YYYYMMDD_HHMM.md` | なし（抑える／拾い上げる／保留の振り分け） |
+
+### どの言い方でどれが動くか
+
+「評価して」だけでは、**First Reader（足切り）だけ**が動きます。本文は直さず、判定と点数を保存して止まります。ほかのモードは、名前か目的を言ったときに動きます。
+
+| 言い方 | 動くもの | 動かないもの |
+|--------|----------|--------------|
+| `評価して` / `読者の目で見て` / `足切りして` | First Reader（章を言わなければ、本文がある最新の章の G2） | 直し、Editor Score、設定監査 |
+| `仕上げて` / `第N章を仕上げて` | 1章の一回り（First Reader の G2 を最大2回使って直し、清書する） | Editor Score |
+| `Editor Score で採点して` / `深掘りで採点して` | Editor Score（足切り通過後） | 直し |
+| `設定の一貫性を監査して` / `本文の一貫性を監査して` | Consistency Audit（`design` / `text`） | 点数付け、直し |
+| `用語を照合して` / `造語を検査して` | 用語照合 | 点数付け |
+| `読み進みの感想を` / `第1章から読み進めて` | Reader Walk | 採点 |
+| `興味を持つか見て` | Interest Check | 点数付け |
+| `あらすじを作って`（評価前の前処理） | Synopsis | 評価 |
+
+`仕上げて` の中の評価は First Reader の G2 で、Editor Score は入りません。評価の結果は `_reader/` に保存され、チャットには判定と要約だけが返ります。
 
 足切り（First Reader）と Editor Score は配点・目的が異なる別モードです。First Reader は「読むか読まないか」の選別、Editor Score は「どこを直すと何点上がるか」の改善優先度付けです。Reader Walk は採点せず、一般読者として今読んだ場面の感想だけを残します。
 
