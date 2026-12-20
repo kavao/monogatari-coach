@@ -326,7 +326,34 @@ def _config_findings(work: Path, read: FileRead) -> list[Finding]:
                 "CHAPTER_STATUS 行が無い（行なしは SYNOPSIS。既存の行は書き換えない）",
             )
         )
+    findings.extend(_inspection_flag_findings(work, read))
     return findings
+
+
+def _inspection_flag_findings(work: Path, read: FileRead) -> list[Finding]:
+    """行そのものが無いこと。保存先の WARN（--check-inspection-layers）とは別。"""
+    if read.state != "ok":
+        return []
+    from inspection_flags import FLAG_KEYS, InspectionConfigError, load_inspection_flags
+
+    try:
+        flags = load_inspection_flags(work / "config.md")
+    except InspectionConfigError as error:
+        return [Finding("inspection_flags", "confirm", "config.md", str(error))]
+    missing = [key for key in FLAG_KEYS if not flags.is_explicit(key)]
+    if not missing:
+        return []
+    return [
+        Finding(
+            "inspection_flags",
+            "confirm",
+            "config.md",
+            "基本情報表に "
+            + " / ".join(missing)
+            + " 行が無い（行なしは暗黙 METRON OFF・CHRONOS OFF・AUDIT_LOG ON。書くかは確認。"
+            "新規の既定 ON は当てない）",
+        )
+    ]
 
 
 def _character_findings(work: Path, read: FileRead) -> list[Finding]:
@@ -346,6 +373,31 @@ def _character_findings(work: Path, read: FileRead) -> list[Finding]:
 
 def _has_currentize_decline(gate_b: str) -> bool:
     return bool(CURRENTIZE_DECLINE.search(gate_b))
+
+
+def _meta_yaml_findings(work: Path) -> list[Finding]:
+    """画像用メタ。METRON の有無とは別。無いときは現行化の不足。"""
+    yaml_path = work / "_meta.yaml"
+    yml_path = work / "_meta.yml"
+    if yaml_path.is_file():
+        return []
+    if yml_path.is_file():
+        return [
+            Finding(
+                "meta_yaml",
+                "confirm",
+                "_meta.yml",
+                "_meta.yml がある（novel_scaffold.py --meta-only で _meta.yaml へリネーム可能）",
+            )
+        ]
+    return [
+        Finding(
+            "meta_yaml",
+            "gap",
+            "_meta.yaml",
+            "_meta.yaml が無い（novel_scaffold.py --meta-only で作成可能）",
+        )
+    ]
 
 
 def _meta_findings(read: FileRead) -> list[Finding]:
@@ -636,6 +688,8 @@ def audit_work(work: Path, *, novels_root: Path | None = None) -> dict[str, Any]
     novels_root = (novels_root or work.parent).resolve()
     reads = {name: read_file(work / name) for name in DESIGN_FILES}
     missing_files = [name for name, item in reads.items() if item.state == "missing"]
+    if not (work / "_meta.yaml").is_file() and not (work / "_meta.yml").is_file():
+        missing_files.append("_meta.yaml")
     written_map = npc._written_chapter_map(npc._novel_text_files(work))
     written = sorted(written_map)
     design_read = reads["design_specification.md"]
@@ -658,6 +712,7 @@ def audit_work(work: Path, *, novels_root: Path | None = None) -> dict[str, Any]
     findings.extend(
         _profile_findings(selected, config=reads["config.md"], design=design_read)
     )
+    findings.extend(_meta_yaml_findings(work))
     findings.extend(schedule["findings"])
     if design_read.state == "ok":
         findings.extend(_story_sync_findings(work, schedule))

@@ -46,6 +46,14 @@ def test_goal_triage_held_and_answered(tmp_path: Path) -> None:
     assert kinds(result) == [("held", 4)]
 
 
+def test_goal_auto_adopt_row_without_done_is_pending(tmp_path: Path) -> None:
+    touch(tmp_path / "_work/reader/20261213/triage.md", TRIAGE_HEAD
+          + "| 反映（goal 自動採用） | 第4章21行 | 懐へ戻す | [段] 保存: _novel_text_backup/novel_text04_v001.md [段] 検証: OK |\n")
+    result = pending.collect(tmp_path)
+    assert kinds(result) == [("adopted_unfinished", 4)]
+    assert result.chapter_items[0].next_step == "同期から再開"
+
+
 def test_adopted_row_without_done_is_pending(tmp_path: Path) -> None:
     touch(tmp_path / "_work/reader/20261213/triage.md", TRIAGE_HEAD
           + "| 反映（お任せ採用） | 第4章21行 | 懐へ戻す | [段] 保存: _novel_text_backup/novel_text04_v001.md [段] 検証: OK |\n"

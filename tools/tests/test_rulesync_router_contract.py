@@ -743,10 +743,18 @@ def test_sub_episode_proposal_contract_reaches_entry_loop_goal_and_docs() -> Non
     friendly = (skills / "friendly-entry/SKILL.md").read_text(encoding="utf-8")
     assert "使う番号を教えてください（使わないなら『足さない』）" in friendly
     goal = (skills / "novel-goal-mode/SKILL.md").read_text(encoding="utf-8")
+    auto = _section(goal, "## 子エピソード（goal の既定）")
+    for phrase in (
+        "条件を満たすものを全部採る",
+        "採れる案が一つも無ければその章で止まる",
+        "執筆前の設計密度の承認は採らない",
+        "前に必ず再判定を通す",
+        "切り捨て",
+        "止まる・確認する・足さない",
+    ):
+        assert phrase in auto, phrase
     delegate = _section(goal, "## お任せ（判断を任せて書き切る）")
-    for phrase in ("起草のあとの子エピソードの案", "**子エピソードの案**", "採れる案が一つも無ければその章で止まる",
-                   "執筆前の設計密度の承認は、この例外に入れない", "前に必ず再判定を通す",
-                   "OFF は章の `need_total`"):
+    for phrase in ("起草のあとの子エピソードの案", "**子エピソードの案**"):
         assert phrase in delegate, phrase
 
     spec = (RULES / "workflow-specification.md").read_text(encoding="utf-8")

@@ -274,6 +274,58 @@ def test_audit_design_common_chapter_fields(tmp_path: Path) -> None:
     assert not _findings(payload, "design_outline")
 
 
+def test_audit_missing_inspection_flag_rows_are_confirm(tmp_path: Path) -> None:
+    work = _work(tmp_path)
+    payload = nma.audit_work(work, novels_root=work.parent)
+    rows = _findings(payload, "inspection_flags")
+    assert len(rows) == 1
+    assert rows[0]["severity"] == "confirm"
+    assert "METRON" in rows[0]["message"] and "CHRONOS" in rows[0]["message"]
+    assert "AUDIT_LOG" in rows[0]["message"]
+    assert "書くかは確認" in rows[0]["message"]
+
+
+def test_audit_explicit_off_inspection_flags_are_silent(tmp_path: Path) -> None:
+    work = _work(tmp_path)
+    (work / "config.md").write_text(
+        "## 基本情報\n\n| 項目 | 内容 |\n|------|------|\n| novel_ID | 001 |\n"
+        "| METRON | OFF |\n| CHRONOS | OFF |\n| AUDIT_LOG | ON |\n",
+        encoding="utf-8",
+    )
+    payload = nma.audit_work(work, novels_root=work.parent)
+    assert not _findings(payload, "inspection_flags")
+
+
+def test_audit_missing_meta_yaml_is_a_gap(tmp_path: Path) -> None:
+    work = _work(tmp_path)
+    payload = nma.audit_work(work, novels_root=work.parent)
+    rows = _findings(payload, "meta_yaml")
+    assert len(rows) == 1
+    assert rows[0]["severity"] == "gap"
+    assert rows[0]["file"] == "_meta.yaml"
+    assert "--meta-only" in rows[0]["message"]
+    assert "_meta.yaml" in payload["missing_files"]
+
+
+def test_audit_present_meta_yaml_is_not_a_gap(tmp_path: Path) -> None:
+    work = _work(tmp_path)
+    (work / "_meta.yaml").write_text("schema_version: 1\n", encoding="utf-8")
+    payload = nma.audit_work(work, novels_root=work.parent)
+    assert not _findings(payload, "meta_yaml")
+    assert "_meta.yaml" not in payload["missing_files"]
+
+
+def test_audit_legacy_meta_yml_is_confirm(tmp_path: Path) -> None:
+    work = _work(tmp_path)
+    (work / "_meta.yml").write_text("schema_version: 1\n", encoding="utf-8")
+    payload = nma.audit_work(work, novels_root=work.parent)
+    rows = _findings(payload, "meta_yaml")
+    assert len(rows) == 1
+    assert rows[0]["severity"] == "confirm"
+    assert rows[0]["file"] == "_meta.yml"
+    assert "_meta.yaml" not in payload["missing_files"]
+
+
 def test_audit_missing_design_is_a_gap(tmp_path: Path) -> None:
     work = _work(tmp_path)
     (work / "design_specification.md").unlink()

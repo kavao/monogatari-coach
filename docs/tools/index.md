@@ -379,7 +379,7 @@ uv run python tools/novel_pending_work.py novels/NNN_作品名 --json
 
 記録の置き場が新旧で重なっている、ファイルが読めないなどで確かめられないときは、終了コード 2 を返します。このときは「途中の作業なし」ではありません。
 
-採否表は、行の区分（`保留（…）`・`承認（…）`・`反映（お任せ採用）` など）と `[段]`・`[反映済み]` の印だけで判定します。印が無い・成功を示していない行や、答えたかどうかが古い書き方で読み取りにくい行は「確かめる」として出すので、Monogatari Coach が元の記録を確かめて印を足します。答えた判断を決め直すことはしません。
+採否表は、行の区分（`保留（…）`・`承認（…）`・`反映（お任せ採用）`・`反映（goal 自動採用）` など）と `[段]`・`[反映済み]` の印だけで判定します。印が無い・成功を示していない行や、答えたかどうかが古い書き方で読み取りにくい行は「確かめる」として出すので、Monogatari Coach が元の記録を確かめて印を足します。答えた判断を決め直すことはしません。
 
 ---
 
@@ -586,7 +586,7 @@ python tools/novel_punctuation_metrics.py novels/NNN_作品名/_novel_text/novel
 
 古い基本設計を今の形へ揃える前に、欠けと要確認を読み取り専用で一覧します。Gate A（`novel_project_check`）の合否には使いません。作品ファイルは変わりません。
 
-全作共通の欄（6ファイル、`CHAPTER_STATUS`、あらすじ、分量目安、状態変化、契約）に加え、`_meta.md` で選んだジャンル葉があるときだけ、その葉の任意欄（例: 治療深度）を要確認にします。選んでいない作品には出しません。
+全作共通の欄（6ファイル、`CHAPTER_STATUS`、あらすじ、分量目安、状態変化、契約）に加え、画像用の `_meta.yaml` の有無を不足にします。無いときは `novel_scaffold.py --meta-only` で足せます。METRON の ON/OFF とは別です。`config.md` の検査レイヤ行（METRON / CHRONOS / AUDIT_LOG）が無ければ要確認にします。行なしは暗黙で OFF / OFF / ON です。書くかは確認のあとです。新規作成の既定 ON は当てません。`_meta.md` で選んだジャンル葉があるときだけ、その葉の任意欄（例: 治療深度）を要確認にします。選んでいない作品には出しません。
 
 ```bash
 # 確認（読み取り専用）— 不足・要確認・情報を表示する
@@ -817,14 +817,17 @@ python tools/novel_character_md_check.py novels/NNN_作品名 --suggest
 
 ### `novel_scaffold.py` — 新規作品の `_meta.yaml` 雛形
 
-Plan Mode で作品フォルダを作った直後に実行します。`_meta.yaml`（雛形: `_how_to.example/_meta.yaml.example`）、`references/novelai/README.md`、`_novel_text/`、`_reader/` を作成します。既存の `_meta.yml` は `_meta.yaml` にリネームします。
+Plan Mode で作品フォルダを作った直後に実行します。`_meta.yaml`（雛形: `_how_to.example/_meta.yaml.example`）、`references/novelai/README.md`、`_novel_text/`、`_reader/` を作成します。既存の `_meta.yml` は `_meta.yaml` にリネームします。改訂枝や現行化で yaml だけ足りないときは `--meta-only` を使います（ディレクトリは作りません。既存の yaml は上書きしません）。`--bootstrap` はフォルダも作るので、yaml 専用には使いません。他作品の `_meta.yaml` の中身は見本にしません。
 
 ```bash
-python tools/novel_scaffold.py novels/NNN_作品名
+# yaml だけ作成する（既存があれば上書きしない）
+uv run python tools/novel_scaffold.py novels/NNN_作品名 --meta-only
 
-# _meta.yaml のみ
-python tools/novel_scaffold.py novels/NNN_作品名 --meta-only
+# 新規フォルダ一式（ディレクトリと README も作る）
+uv run python tools/novel_scaffold.py novels/NNN_作品名
 ```
+
+実行後、作品フォルダに `_meta.yaml` があることを確認します。
 
 ---
 

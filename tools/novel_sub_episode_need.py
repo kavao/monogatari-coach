@@ -81,6 +81,8 @@ CATEGORY_DECLINED = "却下（子エピソード）"
 CATEGORY_REOPEN = "再提案（子エピソード）"
 CATEGORY_EXPAND = "増量開始（子エピソード）"
 CATEGORY_DELEGATED = "反映（お任せ採用）"
+CATEGORY_GOAL_AUTO = "反映（goal 自動採用）"
+AUTO_ADOPT_CATEGORIES = (CATEGORY_DELEGATED, CATEGORY_GOAL_AUTO)
 DECLINE_WORD = "足さない"
 REQUIRED_CODES = frozenset({"BeatMissing", "GenerationTruncated"})
 _ROUND_RE = re.compile(r"提案\s*([0-9０-９]+)")
@@ -610,7 +612,8 @@ def read_triage(work: Path, chapter: int) -> tuple[TriageState, list[str]]:
             if not cells or len(cells) < 2:
                 continue
             category, where = cells[0], cells[1]
-            if "子エピソード" not in category and not (category.startswith(CATEGORY_DELEGATED) and "提案" in where):
+            auto_adopt = any(category.startswith(name) for name in AUTO_ADOPT_CATEGORIES)
+            if "子エピソード" not in category and not (auto_adopt and "提案" in where):
                 continue
             match = _CHAPTER_RE.search(where)
             row_chapter = _to_int(match.group(1)) if match else heading_chapter
@@ -638,7 +641,7 @@ def read_triage(work: Path, chapter: int) -> tuple[TriageState, list[str]]:
             elif category.startswith(CATEGORY_DECLINED):
                 if DECLINE_WORD in rest:
                     state.declined = True
-            elif category.startswith(CATEGORY_APPROVED) or category.startswith(CATEGORY_DELEGATED):
+            elif category.startswith(CATEGORY_APPROVED) or auto_adopt:
                 state.adopted += 1
                 save = _SAVE_RE.search(rest)
                 state.adopted_rows.append(AdoptedRow(row_round, save.group(2) if save else None,

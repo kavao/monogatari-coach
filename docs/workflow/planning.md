@@ -174,7 +174,12 @@ uv run python tools/novel_onboard.py novels/NNN_作品名
 
 # 既に config.md がある場合の不足分補充
 uv run python tools/novel_scaffold.py novels/NNN_作品名
+
+# 改訂枝・現行化で yaml だけ足りないとき（ディレクトリは作らない）
+uv run python tools/novel_scaffold.py novels/NNN_作品名 --meta-only
 ```
+
+`--meta-only` のあとは、作品フォルダに `_meta.yaml` があることを確認します。METRON の ON/OFF とは別です。
 
 続いて人物構造とプロジェクト準備を確認します。
 

@@ -31,7 +31,9 @@ import inspection_flags as iflags  # noqa: E402
 
 
 # overview.md「小説ファイル」に基づく執筆開始前の必須（本文ファイルは未作成でもよい）
-# _meta.yaml は画像生成・ポーション運用でのみ必須（--require-meta-yaml で有効化）
+# _meta.yaml は画像生成・ポーション運用でのみ必須（--require-meta-yaml で有効化）。
+# 通常検査は「なし」表示のみ。現行化診断（novel_migration_audit）では不足。
+# 分岐・現行化の補完は novel_scaffold.py --meta-only（--bootstrap はディレクトリも作る）。
 DEFAULT_REQUIRED_FILES = (
     "proposal.md",
     "design_specification.md",
@@ -1133,7 +1135,11 @@ def main(argv: list[str] | None = None) -> int:
     opt = result.get("optional") or {}
     print("  任意（参考）:")
     if not args.require_meta_yaml:
-        meta_yaml_label = "あり" if opt.get("meta_yaml_exists") else "なし（画像生成時は --bootstrap または手動作成）"
+        meta_yaml_label = (
+            "あり"
+            if opt.get("meta_yaml_exists")
+            else "なし（現行化・分岐は novel_scaffold.py --meta-only。画像生成時は --bootstrap も可）"
+        )
         print(f"    _meta.yaml: {meta_yaml_label}")
     print(f"    tag/*.md: {opt.get('tag_md_count', 0)} 件")
     if opt.get("tag_romaji_dirs_missing"):

@@ -233,6 +233,8 @@ class ForkPlan:
     flags: dict[str, str] = field(default_factory=dict)
     text_files: int = 0
     warnings: list[str] = field(default_factory=list)
+    create_meta_yaml: bool = False
+    meta_yaml_status: str | None = None
 
     @property
     def copy_bytes(self) -> int:
@@ -374,6 +376,20 @@ def build_fork_plan(
             plan.empty_dirs.append(name)
     plan.text_files = sum(1 for e in plan.copies if e.layer == "text" and e.rel.endswith(".md"))
     plan.self_references = _self_references(trunk, plan)
+    missing_flag_rows = [key for key in ("METRON", "CHRONOS", "AUDIT_LOG") if not flags.is_explicit(key)]
+    if missing_flag_rows:
+        plan.warnings.append(
+            "元の config.md に "
+            + " / ".join(missing_flag_rows)
+            + " 行が無い。無いなりに写る（暗黙 METRON OFF・CHRONOS OFF・AUDIT_LOG ON）。"
+            "枝の表には足さない。行の追加は承認後だけ（新規の既定 ON は当てない）"
+        )
+    if not any(e.rel in ("_meta.yaml", "_meta.yml") for e in plan.copies):
+        plan.create_meta_yaml = True
+        plan.warnings.append(
+            "元に _meta.yaml が無い。--apply で雛形から作成する（novel_scaffold.py --meta-only。"
+            "METRON の ON/OFF とは別。168b などの中身は見本にしない）"
+        )
     if plan.flags["METRON"] == "ON" and plan.text_files:
         plan.warnings.append(
             f"METRON ON: 写す本文 {plan.text_files} ファイルは、枝では計測の記録が無い（_work/ を写さないため）。"
@@ -609,6 +625,7 @@ def apply_fork(plan: ForkPlan, *, novels_root: Path, note: str | None = None, to
         "copied_files": len(plan.copies),
         "copy_bytes": plan.copy_bytes,
         "trunk_meta": trunk_meta_status,
+        "meta_yaml": plan.meta_yaml_status,
         "verify": verified,
         "warnings": plan.warnings,
     }
@@ -638,6 +655,10 @@ def _copy_into_staging(plan: ForkPlan, trunk: Path, staging: Path, parent_digits
         meta.write_bytes(updated.replace("\n", newline).encode("utf-8"))
     else:
         plan.warnings.append("元に _meta.md が無いので、枝の改訂枝の記録を書いていない")
+    from novel_scaffold import scaffold_meta_yaml
+
+    _yaml_path, yaml_status = scaffold_meta_yaml(staging, repo_root(), force=False)
+    plan.meta_yaml_status = yaml_status
     if plan.flags.get("METRON") == "ON":
         (staging / "_work" / "metron").mkdir(parents=True, exist_ok=True)
 

@@ -147,6 +147,10 @@ uv run python tools/novel_branch.py diff 051 051a --layer text,design,profile
 
 評価や画像も写したいときは、`--include` を付けます（`reader` / `backup` / `images` / `chronos` / `publication` / `archives`。骨格の範囲では `source` / `references` も）。
 
+元に `_meta.yaml`（画像生成向けの機械可読メタ）が無いときは、dry-run の WARNING に出ます。承認して枝を作ると、Monogatari Coach は枝へ雛形を足します。METRON の ON/OFF とは別です。既存の yaml があるときは写すだけで上書きしません。
+
+元の `config.md` に METRON / CHRONOS / AUDIT_LOG の行が無いときも WARNING に出ます。枝には無いなりに写り、表へは足しません。行を書くかは確認のあとです。新規作品の既定 ON は当てません。
+
 ## 古い形式を今の形にするとき
 
 基本設計の書き方が古い作品は、分岐とは別に「今の形に揃えて」と頼めます。Monogatari Coach は欠けを一覧にして止まり、承認のあと旧版を退避してから直します。番号が重なっているときは先に振り直します。創作技法の契約が無ければ、本文を書く前に入れるかを確かめます。入れないと答えた場合は、`_meta.md` に `- **現行化**: 契約見送り（日付）` を残します。
@@ -164,7 +168,12 @@ novels/051_作品名 の基本設計を今の形に揃えてください。
 uv run python tools/novel_migration_audit.py novels/051_作品名
 ```
 
-実行後、不足と要確認が一覧になります。選んだジャンル葉の任意欄（治療深度など）は、その葉がある作品だけに出ます。直す作業は承認のあとです。
+実行後、不足と要確認が一覧になります。選んだジャンル葉の任意欄（治療深度など）は、その葉がある作品だけに出ます。`_meta.yaml` が無いことも不足に出ます。検査レイヤ行（METRON / CHRONOS / AUDIT_LOG）が無いことは要確認に出ます。直す作業は承認のあとです。yaml だけ足りないときは、次のコマンドで雛形を足せます。検査レイヤ行は承認後にだけ表へ書きます（既定は OFF / OFF / ON。黙って ON にはしません）。
+
+```bash
+# yaml だけ作成（既存があれば上書きしない）
+uv run python tools/novel_scaffold.py novels/051_作品名 --meta-only
+```
 
 ## 名前の決まり
 

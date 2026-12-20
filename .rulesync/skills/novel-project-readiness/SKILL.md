@@ -35,9 +35,10 @@ python tools/novel_project_check.py novels/NNN_作品タイトル --no-character
 
 **使用タイミング**: Writing Mode に入る直前、またはユーザーが「執筆して」と言った直後。終了コード **0** を確認してから本文執筆に入る。
 
-- **必須ファイル**（いずれも一定バイト数以上）: `proposal.md`, `design_specification.md`, `config.md`, `character.md`, `world.md`, `_meta.md`, `_meta.yaml`
+- **必須ファイル**（いずれも一定バイト数以上）: `proposal.md`, `design_specification.md`, `config.md`, `character.md`, `world.md`, `_meta.md`
 - **必須ディレクトリ**（空でよい）: `_novel_text/`, `_reader/`
 - **config / フォルダ名**: `tools/novel_code_allocate.py verify` と同じ整合（`novel_ID` 表とフォルダ先頭番号）
+- **`_meta.yaml`**: 画像・バッチ用の機械可読メタ。通常の Gate A では必須にしない（「なし」表示のみ。必須にするのは `--require-meta-yaml`）。現行化診断では不足。無いときの作成は `python tools/novel_scaffold.py novels/<作品> --meta-only`（`--bootstrap` はディレクトリも作るので yaml 専用には使わない）。`META_FORM | REQUIRED` は `_meta.md` の見出し形であり、yaml と連動させない。METRON の ON/OFF とは別。168b などの中身は見本にしない
 
 終了コード **0** なら「執筆前の必須は満たす」。**1** なら欠けを修正してから執筆する。
 
@@ -51,7 +52,8 @@ python tools/novel_project_check.py novels/NNN_作品タイトル --no-character
 | `--require-manga-dir` | `manga/` があることを必須 |
 | `--min-file-bytes N` | 空ファイル除けのしきい値（既定 48） |
 | `--json` | CI やエージェント向け JSON 出力 |
-| `--bootstrap` | `_meta.yaml` / `_novel_text/` / `_reader/` / `references/novelai/` を不足分だけ作成してからチェック |
+| `--bootstrap` | `_meta.yaml` / `_novel_text/` / `_reader/` / `references/novelai/` を不足分だけ作成してからチェック（yaml だけなら `novel_scaffold.py --meta-only`） |
+| `--require-meta-yaml` | `_meta.yaml` を必須にする（画像生成・ポーション運用時） |
 | `--no-character-structure` | `character.md` 構造 lint をスキップ（**既定は実行**） |
 | `--require-character-structure` | 構造 lint を明示的に有効化（既定と同じ。後方互換用） |
 | `--character-profile NAME` | `character.md` 構造 lint の profile（既定 `plan`） |
@@ -82,12 +84,13 @@ python tools/novel_project_check.py novels/NNN_作品タイトル --no-character
 
 | ファイル | 現行の目印 | 旧形式でありがちな欠け（診断） |
 |---|---|---|
-| `config.md` | 表形式の `\| novel_ID \|`（`novel-code-allocate`）。`CHAPTER_STATUS` は `workflow-specification.md`（行なしは `SYNOPSIS`。既存の行は書き換えない） | **不足** `config_table`: 行形式、`novel_ID` なし、番号とフォルダの不一致。**情報** `config_chapter_status`: `CHAPTER_STATUS` 行なし |
+| `config.md` | 表形式の `\| novel_ID \|`（`novel-code-allocate`）。`CHAPTER_STATUS` は `workflow-specification.md`（行なしは `SYNOPSIS`。既存の行は書き換えない）。検査レイヤ行（`METRON` / `CHRONOS` / `AUDIT_LOG`）は `inspection_flags.py`（行なしは暗黙 OFF/OFF/ON） | **不足** `config_table`: 行形式、`novel_ID` なし、番号とフォルダの不一致。**情報** `config_chapter_status`: `CHAPTER_STATUS` 行なし。**要確認** `inspection_flags`: 検査レイヤ行なし（書くかは確認。新規の既定 ON は当てない。保存先の WARN は `--check-inspection-layers`） |
 | `character.md` | `- **ラベル**:`。実効パスの `character.md.example` と `character_checklist.yaml` | **不足** / **要確認** `character_structure`: 表形式、必須ラベル不足 |
 | `_meta.md` | 4部構成。§3.5 selected、§3.7 見せ方軸、§3.8 表現ミックス（実効パスの `meta.md`）。形は `novel_meta_check.py migrate` | **不足** `meta_form`: 旧1部など new でない形。**要確認** `contract_selected` / `contract_showing` / `contract_mix`: selected・見せ方軸・表現ミックスなし。**情報** `contract_declined`: §3.5 の現行化見送り行 |
 | `world.md` | `## 用語`（実効パスの `world_glossary.md`） | **不足** `world_glossary`: 用語節なし。**要確認**: 旧形式用語集、定型句「若妖精少数」（`leftover_phrase`） |
 | `design_specification.md` | 分量目安は `synopsis_presentation.md` の欄名。状態変化は `workflow-specification.md` の `CHAPTER_STATUS` が `SYNOPSIS` のときの欄（診断は設定値を見ないので `OFF` にも要確認が出る）。ジャンル葉の作品資料表は例 `_how_to.example/genre/human_drama.md`（調整メモは使わない。装置名は検査しない） | **要確認** `design_outline` / `design_chapter_fields` / `design_volume` / `design_state` / `design_chapter_dup`: 章構成なし、第N章なし、分量目安・状態変化なし、同じ章見出しの重複。スケジュールは `schedule_*`（未執筆、記載なし、表で読めない） |
 | `proposal.md` | ターゲット層・あらすじは `synopsis_presentation.md`。魅力は `workflow-specification.md` の「作品の3つの魅力」（見出しに「魅力」があれば記載あり） | **要確認** `proposal_target` / `proposal_synopsis` / `proposal_appeal`: ターゲット層・あらすじなし、魅力の見出しなし |
+| `_meta.yaml` | 画像生成の機械可読設定。雛形は `_how_to.example/_meta.yaml.example`。METRON の有無とは別 | **不足** `meta_yaml`: ファイルなし（`novel_scaffold.py --meta-only` で作成可能）。**要確認**: 旧名 `_meta.yml` のみ |
 
 プロファイル任意欄は **要確認** だけ（不足にしない。Gate A に混ぜない）。`_meta.md` の selected にある葉の、欄名として書ける項目だけを見る。契約が無い作品と、ヒューマンドラマだけの旧作には出さない。物語圧・装置 A〜G など欄名でない項目は検査しない。標準側に無い作業用葉の欄は公式の必須にしない。
 
@@ -102,6 +105,8 @@ python tools/novel_project_check.py novels/NNN_作品タイトル --no-character
 ## 不足時の典型対処
 
 - **`_novel_text/` または `_reader/` が無い**: ディレクトリを作成（空でよい。Git 用に `.gitkeep` を置いてもよい）。
+- **`_meta.yaml` が無い**（現行化・改訂枝）: `python tools/novel_scaffold.py novels/<作品> --meta-only`。既存ファイルは上書きしない。`--bootstrap` は使わない。168b などの個別作品の中身は見本にしない。通常の `novel_project_check.py` は必須にしない。
+- **検査レイヤ行が無い**（`METRON` / `CHRONOS` / `AUDIT_LOG`）: 現行化診断の要確認。承認後にだけ表へ `OFF` / `OFF` / `ON` を書く。黙って ON にしない。新規 `--bootstrap` の既定 ON を旧作へ当てない。一括では書かない。`--check-inspection-layers` は行がある前提の保存先確認であり、行そのものの欠けとは別。
 - **`tag/<romaji>/` 未作成の WARN**: スキル **`novel-image-layout`**（`tools/novel_image_layout.py scaffold`）で作成。
 - **採番 NG**: スキル **`novel-code-allocate`** に従い `config.md` の `| novel_ID |` 表とフォルダ名を揃える。
 - **METRON / CHRONOS ON で保存先なし**: `_work/metron/`（以前の作品は `_metron/`）を作り、`python tools/chronos_cli.py init novels/<作品>` する。新規起こしの標準は ON。新規フォルダを作るときは `novel_onboard.py` を入口にし、確認の返答がない場合は `config.md` に「未応答・既定 ON」を記録する（明示 OFF の場合だけ `--metron OFF` / `--chronos OFF`）。

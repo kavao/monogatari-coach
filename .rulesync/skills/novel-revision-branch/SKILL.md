@@ -36,11 +36,13 @@ targets: ["*"]
 
    チャットには、枝の名前（未使用の最初の `a`–`z`）、範囲の三択（skeleton 骨格 / skeleton_text 骨格と本文 / full 全体）、
    写す件数と概算サイズ、写さない層、元フォルダ名を書いているファイル、WARNING を要約して返す。
+   元に `_meta.yaml` が無い WARNING は、承認後の `--apply` で雛形から足す（`novel_scaffold.py --meta-only`。METRON の ON/OFF とは別）。
+   元の `config.md` に検査レイヤ行が無い WARNING は、無いなりに写る（暗黙 OFF/OFF/ON）。枝の表には足さない。行を書くのは承認後だけ。
 4. 確認する層は作者が求めたときだけ `--include` で足す（`reader` 評価 / `backup` 旧版 / `images` 画像の実体 /
    `chronos` / `publication` 出版の lock と出力 / `archives` 圧縮ファイル。骨格の範囲では `source` `references` も）。
-5. 承認後、同じ指定に `--apply` と `--note "<改訂の理由の口語>"` を付けて作る。
+5. 承認後、同じ指定に `--apply` と `--note "<改訂の理由の口語>"` を付けて作る。元に `_meta.yaml` が無ければ枝へ雛形を足す（既存があれば写すだけ。上書きしない。`--bootstrap` は使わない。168b などの中身は見本にしない）。
 6. 完了の確認: 出力の `verify: OK`、`uv run python tools/novel_project_check.py novels/051a_作品名` が通ること、
-   元の `_meta.md` の記録の状態。三つを確かめてから完了と報告する。
+   元の `_meta.md` の記録の状態、枝の `_meta.yaml` があること。四つを確かめてから完了と報告する。
 7. 査証ログに、元・枝・範囲・理由を1行追記する（スキル `workspace-audit-log`。`AUDIT_LOG | OFF` の作品は書かない）。
 
 ## 守ること
@@ -48,7 +50,8 @@ targets: ["*"]
 - 黙って全体を写さない。dry-run を見せずに `--apply` しない。
 - `_work/`（旧 `_writing/` `_metron/` `_story_reflection_op.*` `_story_work/` `_reader/_work/`）は、範囲によらず写さない。
   写すと、未計測の本文が計測済みに見える。
-- 枝の METRON / CHRONOS / AUDIT_LOG は元の値を引き継ぐ。新規作品の検査レイヤの確認はしない。
+- 枝の METRON / CHRONOS / AUDIT_LOG は元の値を引き継ぐ。新規作品の検査レイヤの確認はしない。行が無いときは無いなりに写し、枝の表には足さない。行を書くのは承認後だけ（既定は OFF/OFF/ON。新規 `--bootstrap` の既定 ON は当てない）。
+- 元に `_meta.yaml` が無い枝では、`--apply` が雛形から足す。検査レイヤ行（METRON など）とは別。
 - METRON ON の元から本文を写した枝では、写した章に計測の記録が無い。完了報告に **未計測** と書き、枝で新しい章を
   書く前に後追い計測を次手にする（`novel_project_check --check-inspection-layers` が止める）。
 - 改訂枝の作成は新規企画ではない。Gate B は再実施しない（設定の厚さのやり直しを明示されたときだけ検討）。

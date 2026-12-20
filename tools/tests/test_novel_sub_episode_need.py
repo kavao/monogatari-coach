@@ -549,3 +549,15 @@ def test_chapter_missing_is_the_sum_of_proposing_scenes_without_offsetting(tmp_p
     _run(work, 1, {"open": 400, "peak": 400, "close": 400}, scene="ch03-002")  # ch03-002: 1200（余り 200）
     result = judge(work, 3)
     assert result.status == "案を出す" and result.missing == 200
+
+
+def test_goal_auto_adopt_rows_count_toward_the_two_round_cap(tmp_path):
+    work = _novel(tmp_path)
+    _run(work, 1, SHORT)
+    _triage(work, [
+        "| 反映（goal 自動採用） | 第3章 提案1-1 | a | |",
+        "| 反映（goal 自動採用） | 第3章 提案2-1 | b | |",
+    ])
+    result = judge(work, 3, per_episode=220)
+    assert result.status == "止める" and "上限" in result.reason
+    assert result.triage.max_round == 2 and result.triage.adopted == 2

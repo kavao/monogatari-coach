@@ -48,13 +48,39 @@ def _run(
     return d
 
 
-def _meta(work: Path, task: str) -> None:
+def _meta(work: Path, task: str, *, current_item: str | None = None) -> None:
+    current = f"- **現在の章・項**: {current_item}\n" if current_item else ""
     (work / "_meta.md").write_text(
         "# I. 内部メタ情報\n\n## 1. 執筆フェーズ・ステータス\n"
-        f"- **現在のフェーズ**: 執筆\n- **次回のタスク**: {task}\n\n"
+        f"- **現在のフェーズ**: 執筆\n{current}- **次回のタスク**: {task}\n\n"
         "## 2. 執筆用コンテキスト・アンカー\n- 手書き\n",
         encoding="utf-8",
     )
+
+
+def _config(work: Path, *, metron: str = "OFF", chronos: str = "OFF") -> None:
+    (work / "config.md").write_text(
+        "## 基本情報\n\n| 項目 | 値 |\n|---|---|\n"
+        f"| METRON | {metron} |\n| CHRONOS | {chronos} |\n",
+        encoding="utf-8",
+    )
+
+
+def _reflection_done(work: Path, chapter: int, text_path: Path, *, digest: str | None = None) -> None:
+    from story_reflection_op import sha256_file
+
+    rel = text_path.relative_to(work).as_posix()
+    value = digest if digest is not None else sha256_file(text_path)
+    journal = work / "_work" / "story_reflection" / "op.jsonl"
+    journal.parent.mkdir(parents=True, exist_ok=True)
+    row = {
+        "record_kind": "transition",
+        "journal_seq": 1,
+        "status": "done",
+        "target": f"第{chapter}章",
+        "input_text_sha256": {rel: value},
+    }
+    journal.write_text(json.dumps(row, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 def test_published_and_current_scene_is_done(tmp_path: Path) -> None:
@@ -252,6 +278,125 @@ def test_apply_meta_block_appends_when_no_section_two() -> None:
 
     assert out.endswith(f"{gs.BLOCK_END}\n")
     assert out.startswith("# 題\n")
+
+
+def test_metron_on_without_scenes_stays_undetermined(tmp_path: Path) -> None:
+    _write_text(tmp_path)
+    _config(tmp_path, metron="ON", chronos="OFF")
+
+    chapters, _ = gs.collect_chapters(tmp_path)
+
+    assert [c.state for c in chapters] == [gs.UNDETERMINED]
+    assert chapters[0].route == gs.ROUTE_METRON
+
+
+def test_metron_off_with_done_reflection_and_hash_match_is_done(tmp_path: Path) -> None:
+    text = _write_text(tmp_path)
+    _config(tmp_path, metron="OFF", chronos="OFF")
+    _reflection_done(tmp_path, 1, text)
+
+    chapters, _ = gs.collect_chapters(tmp_path)
+
+    assert [c.state for c in chapters] == [gs.DONE]
+    assert chapters[0].route == gs.ROUTE_CONVENTIONAL
+
+
+def test_metron_off_text_only_without_reflection_is_undetermined(tmp_path: Path) -> None:
+    _write_text(tmp_path)
+    _config(tmp_path, metron="OFF")
+
+    chapters, _ = gs.collect_chapters(tmp_path)
+
+    assert [c.state for c in chapters] == [gs.UNDETERMINED]
+    assert chapters[0].route == gs.ROUTE_CONVENTIONAL
+
+
+def test_metron_on_chronos_off_without_scenes_stays_undetermined(tmp_path: Path) -> None:
+    text = _write_text(tmp_path)
+    _config(tmp_path, metron="ON", chronos="OFF")
+    _reflection_done(tmp_path, 1, text)
+
+    chapters, _ = gs.collect_chapters(tmp_path)
+
+    assert [c.state for c in chapters] == [gs.UNDETERMINED]
+    assert chapters[0].route == gs.ROUTE_METRON
+
+
+def test_metron_off_hash_mismatch_is_in_progress(tmp_path: Path) -> None:
+    text = _write_text(tmp_path)
+    _config(tmp_path, metron="OFF")
+    _reflection_done(tmp_path, 1, text)
+    text.write_text(TEXT + "加筆\n", encoding="utf-8")
+
+    chapters, _ = gs.collect_chapters(tmp_path)
+
+    assert [c.state for c in chapters] == [gs.IN_PROGRESS]
+    assert "変わった" in chapters[0].detail
+
+    status = gs.evaluate(tmp_path, chapter=1, project_check=False)
+    save = [c for c in status.checks if c.name.startswith("第1章の保存")]
+    assert save and "変わった" in save[0].detail
+
+
+def test_require_fair_copy_unreadable_is_undetermined(tmp_path: Path) -> None:
+    text = _write_text(tmp_path)
+    _config(tmp_path, metron="OFF")
+    _reflection_done(tmp_path, 1, text)
+    _meta(tmp_path, "第2章を書く")
+
+    status = gs.evaluate(tmp_path, chapter=1, project_check=False, require_fair_copy=True)
+
+    assert status.ok
+    fair = [c for c in status.checks if c.name == "第1章の清書済"]
+    assert fair and fair[0].status == "undetermined"
+
+
+def test_require_fair_copy_reads_current_chapter_item(tmp_path: Path) -> None:
+    text = _write_text(tmp_path)
+    _config(tmp_path, metron="OFF")
+    _reflection_done(tmp_path, 1, text)
+    _meta(tmp_path, "確認の評価", current_item="第1章 清書済")
+
+    status = gs.evaluate(tmp_path, chapter=1, project_check=False, require_fair_copy=True)
+
+    assert any(c.name == "第1章の清書済" and c.status == gs.MET for c in status.checks)
+
+
+def test_require_fair_copy_parenthetical_note_is_met(tmp_path: Path) -> None:
+    text = _write_text(tmp_path)
+    _config(tmp_path, metron="OFF")
+    _reflection_done(tmp_path, 1, text)
+    _meta(tmp_path, "確認の評価", current_item="第1章 清書済（全5章の本文がそろった）")
+
+    status = gs.evaluate(tmp_path, chapter=1, project_check=False, require_fair_copy=True)
+
+    assert any(c.name == "第1章の清書済" and c.status == gs.MET for c in status.checks)
+
+
+def test_require_fair_copy_draft_or_in_progress_is_unmet(tmp_path: Path) -> None:
+    text = _write_text(tmp_path)
+    _config(tmp_path, metron="OFF")
+    _reflection_done(tmp_path, 1, text)
+
+    _meta(tmp_path, "確認の評価", current_item="第1章 初稿")
+    draft = gs.evaluate(tmp_path, chapter=1, project_check=False, require_fair_copy=True)
+    assert any(c.name == "第1章の清書済" and c.status == gs.UNMET for c in draft.checks)
+
+    _meta(tmp_path, "確認の評価", current_item="第1章 清書中")
+    mid = gs.evaluate(tmp_path, chapter=1, project_check=False, require_fair_copy=True)
+    assert any(c.name == "第1章の清書済" and c.status == gs.UNMET for c in mid.checks)
+
+
+def test_require_fair_copy_non_status_token_is_undetermined(tmp_path: Path) -> None:
+    text = _write_text(tmp_path)
+    _config(tmp_path, metron="OFF")
+    _reflection_done(tmp_path, 1, text)
+    _meta(tmp_path, "確認の評価", current_item="第1章 第3項")
+
+    status = gs.evaluate(tmp_path, chapter=1, project_check=False, require_fair_copy=True)
+
+    fair = [c for c in status.checks if c.name == "第1章の清書済"]
+    assert fair and fair[0].status == "undetermined"
 
 
 def test_cli_exit_codes_and_json(tmp_path: Path, capsys) -> None:

@@ -104,6 +104,9 @@ def test_dry_run_skeleton_text_default(novels: Path) -> None:
     assert "tag.zip" not in rels
     assert "_reader" in plan.empty_dirs
     assert any("METRON ON" in w for w in plan.warnings)
+    assert plan.create_meta_yaml is True
+    assert any("_meta.yaml" in w and "--meta-only" in w for w in plan.warnings)
+    assert not any("枝の表には足さない" in w for w in plan.warnings)
     assert {"rel": "config.md", "count": 1} in plan.self_references
     # dry-run は何も作らない
     assert not (novels / "051a_元").exists()
@@ -168,10 +171,41 @@ def test_apply_creates_branch_and_links(novels: Path) -> None:
     assert trunk_meta.index("### 改訂枝") < trunk_meta.index("## 2. 執筆用コンテキスト・アンカー")
     assert (trunk / "_novel_text_backup" / "_meta_v001.md").read_text(encoding="utf-8") == _META
 
+    # 元に無い _meta.yaml は雛形から足す（中身は scaffold のテンプレート）
+    assert (branch / "_meta.yaml").is_file()
+    assert result["meta_yaml"] == "created from template"
+
     # 採番は分岐で消費しない
     scanned = nca.scan_novels(novels)
     assert scanned["next_code"] == 52, scanned
     assert scanned["duplicates"] == []
+
+
+def test_dry_run_warns_when_inspection_flag_rows_missing(novels: Path) -> None:
+    trunk = _trunk(novels)
+    (trunk / "config.md").write_text(
+        "## 基本情報\n\n| 項目 | 内容 |\n|------|------|\n| novel_ID | 051 |\n| 作品名 | 元 |\n",
+        encoding="utf-8",
+    )
+    plan = nb.build_fork_plan(trunk, novels_root=novels, reason="revision")
+    assert any("行が無い" in w and "枝の表には足さない" in w for w in plan.warnings)
+    nb.apply_fork(plan, novels_root=novels, note="行なし", today="2026-12-20")
+    branch_config = (novels / "051a_元" / "config.md").read_text(encoding="utf-8")
+    assert "| METRON |" not in branch_config
+    assert "| CHRONOS |" not in branch_config
+    assert "| AUDIT_LOG |" not in branch_config
+
+
+def test_apply_keeps_existing_meta_yaml(novels: Path) -> None:
+    trunk = _trunk(novels)
+    (trunk / "_meta.yaml").write_text("schema_version: 1\nkeep: trunk\n", encoding="utf-8")
+    plan = nb.build_fork_plan(trunk, novels_root=novels, reason="revision")
+    assert plan.create_meta_yaml is False
+    assert not any("_meta.yaml" in w for w in plan.warnings)
+    result = nb.apply_fork(plan, novels_root=novels, note="yaml あり", today="2026-12-20")
+    branch_yaml = (novels / "051a_元" / "_meta.yaml").read_text(encoding="utf-8")
+    assert branch_yaml == "schema_version: 1\nkeep: trunk\n"
+    assert result["meta_yaml"] == "skip (exists)"
 
 
 def test_apply_retries_access_denied_rename(novels: Path, monkeypatch: pytest.MonkeyPatch) -> None:

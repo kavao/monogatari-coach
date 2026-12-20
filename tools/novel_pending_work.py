@@ -11,7 +11,7 @@ Usage:
 - 章の途中の作業
   - loop: 未完了の `loop.md`（次の段が手渡し待ちなら handoff）
   - held: goal の `triage.md` と、未完了の評価ループの `triage_r*.md` に残る未返答の保留（区分が `保留（…）` のままの行）
-  - adopted_unfinished: 区分が `反映（お任せ採用）` か `承認（…）` で、`[反映済み]` の印が無い行
+  - adopted_unfinished: 区分が `反映（お任せ採用）` / `反映（goal 自動採用）` / `承認（…）` で、`[反映済み]` の印が無い行
     （`[段] 保存/検証/同期` の印から次の段を出す）
   - adopted_check: 採用・承認の行で、段の印が無い・成功を示していない・[反映済み] なのに段が欠ける行（元の記録を確かめる）
   - held_check: `保留（…）` のままメモに「承認」「却下」らしい語がある行（古い書式で返答済みかもしれない。元の判断を確かめる）
@@ -185,7 +185,11 @@ def collect_triage(path: Path, work: Path, result: Result) -> None:
                 )
             else:
                 result.chapter_items.append(Item("held", chapter, source, "返答待ち", f"{category} {where}"))
-        elif category.startswith("反映（お任せ採用）") or category.startswith("承認（"):
+        elif (
+            category.startswith("反映（お任せ採用）")
+            or category.startswith("反映（goal 自動採用）")
+            or category.startswith("承認（")
+        ):
             item = _adopted_item(category, where, rest, chapter, source)
             if item is not None:
                 result.chapter_items.append(item)
