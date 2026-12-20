@@ -11,7 +11,7 @@ from datetime import date
 from pathlib import Path
 from typing import TypedDict
 
-from novel_char_count import count_chars
+from novel_char_count import calc_genko_pages, count_chars
 
 _RE_TEXT = re.compile(r"^novel_text(\d+)(?:_(\d+))?\.md$")
 _RE_HEADING = re.compile(r"^#{1,6}\s*章別文字数\s*$")
@@ -164,6 +164,8 @@ def format_table(
             f"| {row['label']} | {row['body']} | {count:,} | {status} | {measured_on} |"
         )
     lines.append(f"| 合計 | — | {total:,} | — | {measured_on} |")
+    lines.append("")
+    lines.append(f"- 原稿用紙換算（400字詰め簡易）: {calc_genko_pages(total):.1f}枚")
     return "\n".join(lines) + "\n"
 
 

@@ -66,6 +66,7 @@ def test_check_matches_measured_rows(tmp_path: Path) -> None:
     parsed, total = parse_table_rows(table)
     assert parsed == {0: count0, 1: count1}
     assert total == count0 + count1
+    assert f"- 原稿用紙換算（400字詰め簡易）: {total / 400:.1f}枚" in table
 
 
 def test_check_fails_when_count_drifts(tmp_path: Path) -> None:
@@ -103,6 +104,7 @@ def test_render_picks_up_added_chapter(tmp_path: Path, capsys) -> None:
     assert "第2章" in out
     assert "清書中" in out
     assert "初稿" in out
+    assert "原稿用紙換算（400字詰め簡易）:" in out
 
 
 def test_render_groups_subparts(tmp_path: Path) -> None:

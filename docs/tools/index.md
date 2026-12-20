@@ -356,7 +356,7 @@ uv run python tools/goal_status.py novels/NNN_作品名 --write-meta
 uv run python tools/novel_finish_next.py novels/NNN_作品名 --chapter 3 --json
 ```
 
-仕上げ済みの版と現在の本文が同じなら、もう一度清書する必要はありません。古い記録で版を確かめられない場合は、前回の記録と本文を照合してください。
+通常の評価ループと goal の両方で、対象章の完了記録を探します。同日の記録が食い違う場合は版の確認を求めます。仕上げ済みの版と現在の本文が同じなら、もう一度清書する必要はありません。古い記録で版を確かめられない場合は、前回の記録と本文を照合してください。
 
 ### `novel_pending_work.py` — 途中の作業の一覧
 
@@ -393,9 +393,15 @@ python tools/novel_char_count.py novels/NNN_作品名
 
 # 特定ファイルのみ
 python tools/novel_char_count.py novels/NNN_作品名/_novel_text/novel_text01.md
+
+# 原稿用紙換算も併記（既定 400 字詰め、--genko-chars で変更可）
+python tools/novel_char_count.py --genko novels/NNN_作品名
+python tools/novel_char_count.py --genko-chars 200 novels/NNN_作品名
 ```
 
 章末ステータスのブロック（`<!-- status:begin -->`〜`end`）と通知の行（`<!-- status:line -->`）は既定で数えません。含めて数えるときは `--include-status-block` を付けます。
+
+`--genko` は「実文字数 ÷ 1枚あたり文字数」の簡易換算を小数第1位で表示します（四捨五入表示のため、例: `401` 字は `1.0枚`、`33,597` 字は `84.0枚`）。改行・見出し・Markdown 記号を含む実文字数ベースの換算であり、20字×20行の厳密な組版枚数ではありません。`--genko-chars` は 1 以上の整数を受け付け、指定すると `--genko` を暗黙に有効にします。未指定時の出力形式は従来どおりです。
 
 ---
 
@@ -450,6 +456,14 @@ uv run python tools/novel_length_judge.py novels/NNN_作品名 --chapter 3 --tar
 
 # 今回だけ下限を厳守する
 uv run python tools/novel_length_judge.py novels/NNN_作品名 --chapter 3 --required 6000 --json
+```
+
+METRON OFF の初稿を保存するときは、作業フォルダの `loop.md` と依頼IDを指定します。句読点の検査前に `--begin --draft first`、全項の検査通過後に `--draft checked` を使います。各版は作業フォルダの `drafts/` に保存されます。異なる本文で同じ版を上書きできません。退避に失敗したら修正を始めず、保存先を確認してください。
+
+評価2と最終通読では、次のコマンドで章を冒頭から読みます。表示末の「次」に続く引数を同じコマンドに付け、末尾まで繰り返します。途中で本文が変わると停止するので、先頭から読み直してください。
+
+```bash
+uv run python tools/novel_chapter_read.py novels/NNN_作品名 --chapter 3
 ```
 
 数値の正は `tools/metron/length.py`、基準は `_how_to.example/length_ops.md` §4.1 です。
@@ -554,7 +568,7 @@ python tools/novel_meta_char_table.py check novels/NNN_作品名
 
 状態列は、`初稿`（清書をまだ当てていない章）、`清書済`（最後の本文変更が清書だった章）、`清書中`（清書のあとに加筆・手直しをした章。もう一度清書するかはユーザーが決めます。「深めて」のあとに「仕上げて」を待つ章は、この知らせの対象外です）の3つです。`render` は今の表の状態を引き継ぐだけで、`清書済` へは自動で変えません。
 
-`render` の出力をコピーして、意図した `_meta.md` の同節へ貼れます。`check` が終了コード 1 のときは、表の数字と本文の集計がずれています。設計書の想定総文字数は目標であり、この表の在庫とは混ぜません。
+`render` の出力をコピーして、意図した `_meta.md` の同節へ貼れます。合計行の下には、`calc_genko_pages()` による400字詰め簡易換算の注記行（小数第1位、例: `- 原稿用紙換算（400字詰め簡易）: 84.0枚`）が1行付きます（表の5列構造は変えず、既存作品との互換を保ちます）。`check` が終了コード 1 のときは、表の数字と本文の集計がずれています。設計書の想定総文字数は目標であり、この表の在庫とは混ぜません。
 
 ---
 

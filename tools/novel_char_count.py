@@ -59,6 +59,14 @@ def count_chars(text: str, *, strip_fm: bool, include_status: bool = False) -> i
     return len(normalized)
 
 
+def calc_genko_pages(chars: int, chars_per_page: int = 400) -> float:
+    """実文字数を原稿用紙換算（簡易: 実文字数 / 1枚あたり文字数）で返す。"""
+
+    if chars_per_page <= 0:
+        raise ValueError("chars_per_page must be a positive integer.")
+    return chars / chars_per_page
+
+
 def collect_targets(paths: list[Path], repo_root: Path) -> list[Path]:
     files: list[Path] = []
     novels_root = repo_root / "novels"
@@ -144,7 +152,24 @@ def main() -> int:
         action="store_true",
         help="章末ステータスのブロックと通知の行（status:begin〜end / status:line）も数える（既定は除外）",
     )
+    parser.add_argument(
+        "--genko",
+        action="store_true",
+        help="実文字数に加え、原稿用紙換算（簡易: 実文字数 ÷ 1枚あたり文字数、既定400字）を併記する",
+    )
+    parser.add_argument(
+        "--genko-chars",
+        type=int,
+        default=None,
+        metavar="N",
+        help="原稿用紙1枚あたりの文字数（1以上の整数、既定: 400。指定時は --genko を暗黙に有効化）",
+    )
     args = parser.parse_args()
+
+    if args.genko_chars is not None and args.genko_chars <= 0:
+        parser.error("--genko-chars は 1 以上の整数を指定してください。")
+    show_genko = args.genko or args.genko_chars is not None
+    genko_chars = args.genko_chars if args.genko_chars is not None else 400
 
     script_dir = Path(__file__).resolve().parent
     repo_root = (args.repo_root or script_dir.parent).resolve()
@@ -161,6 +186,10 @@ def main() -> int:
         )
         print(
             "    python tools/novel_char_count.py --all",
+            file=sys.stderr,
+        )
+        print(
+            "    python tools/novel_char_count.py --genko novels/050_作品名",
             file=sys.stderr,
         )
         return 2
@@ -183,10 +212,21 @@ def main() -> int:
             rel = md.relative_to(repo_root)
         except ValueError:
             rel = md
-        print(f"{n:6d}  {rel.as_posix()}")
+        if show_genko:
+            pages = calc_genko_pages(n, genko_chars)
+            print(f"{n:6d}  {pages:6.1f}枚  {rel.as_posix()}")
+        else:
+            print(f"{n:6d}  {rel.as_posix()}")
 
-    print(f"{'─' * 40}")
-    print(f"{grand:6d}  合計 ({len(targets)} ファイル)")
+    if show_genko:
+        grand_pages = calc_genko_pages(grand, genko_chars)
+        print(f"{'─' * 50}")
+        print(
+            f"{grand:6d}  {grand_pages:6.1f}枚  合計 ({len(targets)} ファイル) [{genko_chars}字詰め換算]"
+        )
+    else:
+        print(f"{'─' * 40}")
+        print(f"{grand:6d}  合計 ({len(targets)} ファイル)")
     return 0
 
 
