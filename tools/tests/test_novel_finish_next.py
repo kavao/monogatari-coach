@@ -156,3 +156,71 @@ def test_finish_recovers_required_length(work):
     assert result["request"] == "minimum"
     assert result["status"] == "propose"
     assert result["need"]["chapter_target_source"] == "今回の必須字数"
+
+
+def test_goal_matching_version_and_legacy_marker(work):
+    digest = finish.chapter_hash(work, 3)
+    path = work / "_work/reader/20261217/loop.md"
+    marker = '- 分量依頼完了 第3章 "goal-3"\n'
+    stamp = f"- 仕上げ本文SHA256: {digest}\n"
+    put(path, stamp + '- 分量依頼完了 第2章 "goal-2"\n')
+    assert finish.decide(work, 3)["status"] == "start"
+    put(path, path.read_text("utf8") + marker)
+    assert finish.decide(work, 3)["status"] == "wait"
+    put(path, stamp + marker)
+    assert finish.decide(work, 3)["status"] == "complete"
+    put(work / "_novel_text/novel_text03.md", "差し替え")
+    assert finish.decide(work, 3)["status"] == "wait"
+
+
+def test_goal_unfinished_and_conflict(work):
+    from novel_length_judge import judge_chapter
+    digest = finish.chapter_hash(work, 3)
+    path = put(work / "_work/reader/20261217/loop.md", "")
+    judge_chapter(work, 3, loop=path, request="r", begin=True)
+    assert finish.decide(work, 3)["status"] == "wait"
+    with path.open("a", encoding="utf8") as out:
+        out.write(f'- 仕上げ本文SHA256: {digest}\n- 分量依頼完了 第3章 "r"\n')
+    assert finish.decide(work, 3)["status"] == "complete"
+    loop(work, "完了", "", "仕上げ本文SHA256: bad\n")
+    assert finish.decide(work, 3)["status"] == "wait"
+    loop(work, step="評価2")
+    assert finish.decide(work, 3)["next_step"] == "評価2"
+
+
+@pytest.mark.parametrize("header, template", [
+    ("区分 | どこ | 内容 | メモ", "{kind} | 第3章 提案1-1 | 駅 | {memo}"),
+    ("No | 区分 | どこ | 内容 | メモ", "1 | {kind} | 第3章 提案1-1 | 駅 | {memo}"),
+    ("番号 | どこ | 指摘 | 区分 | 扱い | メモ", "1 | 第3章 提案1-1 | 駅 | {kind} | 案 | {memo}"),
+    ("No | メモ | 箇所 | 区分 | 扱い", "1 | {memo} | 第3章 提案1-1 | {kind} | 駅"),
+])
+def test_goal_uses_triage_headers_even_when_finished(work, header, template):
+    from novel_sub_episode_need import read_triage
+    folder = work / "_work/reader/20261217"
+    digest = finish.chapter_hash(work, 3)
+    put(folder / "loop.md", f'- 仕上げ本文SHA256: {digest}\n- 分量依頼完了 第3章 "g"\n')
+    table = "## 第3章 第1回\n| " + header + " |\n|" + "---|" * len(header.split("|")) + "\n"
+    def set_row(kind, memo=""):
+        put(folder / "triage.md", table + "| " + template.format(kind=kind, memo=memo) + " |\n")
+        return finish.decide(work, 3)
+    assert set_row("保留（子エピソード・承認待ち）")["status"] == "wait"
+    assert read_triage(work, 3)[0].held == 1
+    assert read_triage(work, 2)[0].held == 0
+    assert set_row("保留（矛盾修正・承認待ち）")["status"] == "wait"
+    old = set_row("保留（加筆案・承認待ち）→ 承認（2026-12-09）")
+    assert old["status"] == "wait" and "元の判断" in old["next_step"]
+    assert set_row("承認（子エピソード）")["status"] != "complete"
+    assert set_row("却下（子エピソード）", "足さない")["status"] == "complete"
+    assert read_triage(work, 3)[0].declined
+
+
+def test_multiple_tables_do_not_share_column_positions(work):
+    from novel_sub_episode_need import read_triage
+    put(work / "_work/reader/20261217/triage.md",
+        "## 第3章 第1回\n| No | どこ | 区分 | メモ |\n|---|---|---|---|\n"
+        "| 1 | 提案1-1 | 見送り | 保留（子エピソード・承認待ち） |\n"
+        "## 第4章 第1回\n| 区分 | どこ | メモ |\n|---|---|---|\n"
+        "| 保留（子エピソード・承認待ち） | 提案1-1 | |\n")
+    assert read_triage(work, 3)[0].held == 0
+    assert read_triage(work, 4)[0].held == 1
+    assert finish.decide(work, 3)["status"] == "start"

@@ -157,31 +157,64 @@ def _apply_rejudge(loop_item: Item, rows: list[Item]) -> None:
     loop_item.next_step = REJUDGE_STEP
 
 
+@dataclass(frozen=True)
+class TriageRow:
+    chapter: int | None
+    category: str
+    where: str
+    details: str
+    memo: str
+
+
+def triage_rows(text: str):
+    """通常とgoalで共用。見出しのない旧表のみ区分・どこ・扱い・メモの順で読む。"""
+    chapter = None
+    header = None
+    for line in text.splitlines():
+        if not line.strip().startswith("|"):
+            header = None
+            if line.startswith("#"):
+                number = _chapter_in(line)
+                if number is not None:
+                    chapter = number
+            continue
+        cells = _cells(line)
+        if not cells:
+            continue  # Markdownの区切り行では列の対応を保持
+        labels = [v.strip("*` ") for v in cells]
+        if "区分" in labels and (header is None or "どこ" in labels or "箇所" in labels):
+            header = {v: i for i, v in enumerate(labels)}
+            continue
+        columns = header or {"区分": 0, "どこ": 1}
+        index = columns["区分"]
+        if index >= len(cells) or not cells[index]:
+            continue
+        location = next((columns[k] for k in ("どこ", "箇所", "場所", "対象") if k in columns), None)
+        if location is None and index == 0:
+            location = 1
+        where = cells[location] if location is not None and location < len(cells) else ""
+        memo_index = columns.get("メモ", columns.get("備考"))
+        if header is None and len(cells) >= 4:
+            memo_index = len(cells) - 1
+        memo = cells[memo_index] if memo_index is not None and memo_index < len(cells) else ""
+        details = " | ".join(v for i, v in enumerate(cells) if i not in (index, location))
+        yield TriageRow(_chapter_in(where) or chapter, cells[index], where, details, memo)
+
+
 def collect_triage(path: Path, work: Path, result: Result) -> None:
     text = _read(path, work, result)
     if text is None:
         return
-    heading_chapter: int | None = None
-    for line in text.splitlines():
-        if line.startswith("#"):
-            chapter = _chapter_in(line)
-            if chapter is not None:
-                heading_chapter = chapter
-            continue
-        cells = _cells(line)
-        if not cells or cells[0] in ("区分", ""):
-            continue
-        category, rest = cells[0], " | ".join(cells[1:])
-        chapter = _chapter_in(cells[1]) if len(cells) > 1 else None
-        if chapter is None:
-            chapter = heading_chapter
-        where = cells[1] if len(cells) > 1 else ""
+    for row in triage_rows(text):
+        category, where, chapter = row.category, row.where, row.chapter
+        rest = f"{where} | {row.details}"
         source = path.relative_to(work).as_posix()
         if category.startswith("保留（"):
-            if len(cells) >= 4 and _LEGACY_ANSWER_RE.search(cells[-1]):  # メモの列だけを見る
+            _, _, transition = category.partition("→")
+            if _LEGACY_ANSWER_RE.search(row.memo) or _LEGACY_ANSWER_RE.search(transition):
                 result.chapter_items.append(
                     Item("held_check", chapter, source, "元の判断を確かめてから区分を移す（採否を決め直さない）",
-                         f"{category} {where}。メモに返答らしい語がある（古い書式の可能性）")
+                         f"{category} {where}。区分の変更履歴かメモに返答らしい語がある（古い書式の可能性）")
                 )
             else:
                 result.chapter_items.append(Item("held", chapter, source, "返答待ち", f"{category} {where}"))

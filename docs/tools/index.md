@@ -458,13 +458,15 @@ uv run python tools/novel_length_judge.py novels/NNN_作品名 --chapter 3 --tar
 uv run python tools/novel_length_judge.py novels/NNN_作品名 --chapter 3 --required 6000 --json
 ```
 
-METRON OFF の初稿を保存するときは、作業フォルダの `loop.md` と依頼IDを指定します。句読点の検査前に `--begin --draft first`、全項の検査通過後に `--draft checked` を使います。各版は作業フォルダの `drafts/` に保存されます。異なる本文で同じ版を上書きできません。退避に失敗したら修正を始めず、保存先を確認してください。
+既稿の仕上げ・補修・深化では、句読点検査後も `--draft` は不要です。METRON OFF の初稿を保存するときは、作業フォルダの `loop.md` と依頼IDを指定します。句読点の検査前に `--begin --draft first`、全項の検査通過後に `--draft checked` を使います。各版は作業フォルダの `drafts/` に保存されます。異なる本文で同じ版を上書きできません。退避に失敗したら修正を始めず、保存先を確認してください。
 
 評価2と最終通読では、次のコマンドで章を冒頭から読みます。表示末の「次」に続く引数を同じコマンドに付け、末尾まで繰り返します。途中で本文が変わると停止するので、先頭から読み直してください。
 
 ```bash
 uv run python tools/novel_chapter_read.py novels/NNN_作品名 --chapter 3
 ```
+
+表示した版と範囲の確認には、同じコマンドに `--sha256` と `--verify` を付けます。例えば表示が `[0,1600)` と `[1600,2800)` の2回なら、表示時のハッシュ値と `--verify 0:1600 1600:2800` を渡します。本文を変更した場合は字数が同じでも先頭から読み直します。照合で確認できるのは入力した範囲の連続性と版の一致までです。
 
 数値の正は `tools/metron/length.py`、基準は `_how_to.example/length_ops.md` §4.1 です。
 

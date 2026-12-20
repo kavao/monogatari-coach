@@ -87,7 +87,6 @@ DECLINE_WORD = "足さない"
 REQUIRED_CODES = frozenset({"BeatMissing", "GenerationTruncated"})
 _ROUND_RE = re.compile(r"提案\s*([0-9０-９]+)")
 _BASE_ROUND_RE = re.compile(r"開始前の最大提案番号\s*[:：]\s*([0-9０-９]+)")
-_CHAPTER_RE = re.compile(r"第\s*([0-9０-９]+)\s*章")
 _RUN_RE = re.compile(r"run-(\d+)")
 # 保存の印の値: 新しい書き方は `<場面>/run-NNNN`（run の番号は場面ごとに振られるので場面と組にする）。
 # 古い書き方の `run-NNNN` だけのときは、章の中でその番号の run が一つの場面にしか無いときだけ使う。
@@ -592,7 +591,7 @@ def _triage_files(work: Path) -> tuple[list[Path], list[str]]:
 def read_triage(work: Path, chapter: int) -> tuple[TriageState, list[str]]:
     """採否表から、その章の子エピソードの行を日付・ファイル・行の順に読む。"""
 
-    from novel_pending_work import _cells
+    from novel_pending_work import triage_rows
 
     state = TriageState()
     files, errors = _triage_files(work)
@@ -603,27 +602,16 @@ def read_triage(work: Path, chapter: int) -> tuple[TriageState, list[str]]:
         except (OSError, UnicodeDecodeError) as error:
             errors.append(f"読めない: {path.relative_to(work).as_posix()} ({error.__class__.__name__})")
             continue
-        heading_chapter: int | None = None
         found = False
-        for line in text.splitlines():
-            if line.startswith("#"):
-                match = _CHAPTER_RE.search(line)
-                if match:
-                    heading_chapter = _to_int(match.group(1))
-                continue
-            cells = _cells(line)
-            if not cells or len(cells) < 2:
-                continue
-            category, where = cells[0], cells[1]
+        for row in triage_rows(text):
+            category, where = row.category, row.where
             auto_adopt = any(category.startswith(name) for name in AUTO_ADOPT_CATEGORIES)
             if "子エピソード" not in category and not (auto_adopt and "提案" in where):
                 continue
-            match = _CHAPTER_RE.search(where)
-            row_chapter = _to_int(match.group(1)) if match else heading_chapter
-            if row_chapter != chapter:
+            if row.chapter != chapter:
                 continue
             found = True
-            rest = " ".join(cells[2:])
+            rest = row.details
             if category.startswith(CATEGORY_REOPEN):
                 # 作者が再提案を明示した: 前の「足さない」を解き、回数をここから数え直す
                 state.declined, state.reopened = False, True
@@ -631,7 +619,7 @@ def read_triage(work: Path, chapter: int) -> tuple[TriageState, list[str]]:
                 continue
             if category.startswith(CATEGORY_EXPAND):
                 # 同日の goal と通常ループは読み順が前後する。旧形式だけ読取時の最大値を使う。
-                marker = _BASE_ROUND_RE.search(cells[-1]) if len(cells) >= 4 else None
+                marker = _BASE_ROUND_RE.search(row.memo)
                 start = _to_int(marker.group(1)) if marker else state.max_round
                 base_round = max(base_round, start)
                 continue

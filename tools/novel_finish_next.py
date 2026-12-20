@@ -2,39 +2,53 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
+import re
 import sys
 from dataclasses import asdict
 from pathlib import Path
 
 import novel_pending_work as pending
 import novel_sub_episode_need as need
-from novel_length_judge import chapter_text_files, latest_record
+from novel_length_judge import chapter_hash, latest_record
 from work_paths import WorkPathError, iter_unit_ids, resolve_unit
 
 
-def chapter_hash(work: Path, chapter: int) -> str | None:
-    files = chapter_text_files(work, chapter)
-    if not files:
+def goal_completion(path: Path, chapter: int) -> dict[str, str] | None:
+    """日別の共有 loop.md では完了行の直前だけを同じ章の版とみなす。"""
+    if not path.is_file():
         return None
-    if len(files) == 1:
-        return hashlib.sha256(files[0].read_bytes()).hexdigest()
-    digest = hashlib.sha256()
-    for path in files:
-        name = path.relative_to(work).as_posix().encode("utf-8")
-        content = path.read_bytes()
-        digest.update(len(name).to_bytes(8, "big"))
-        digest.update(name)
-        digest.update(len(content).to_bytes(8, "big"))
-        digest.update(content)
-    return digest.hexdigest()
+    lines = path.read_text(encoding="utf-8").splitlines()
+    record = latest_record(path, chapter)
+    # 章の新しい依頼が始まった場合に以前の完了を流用しない。
+    for i in range(len(lines) - 1, -1, -1):
+        line = lines[i]
+        if line.startswith("- 分量記録 "):
+            data = json.loads(line.partition("分量記録 ")[2].partition(" ")[2])
+            if data["chapter"] == chapter:
+                return {"未完了": "goal の分量記録に完了の印がない"}
+        match = re.fullmatch(r"- 分量依頼完了 第(\d+)章 (.+)", line)
+        if not match or int(match[1]) != chapter:
+            continue
+        request = json.loads(match[2])
+        if not isinstance(request, str) or not request:
+            raise ValueError("goal の完了記録に依頼IDがありません")
+        if record and request != record["request"]:
+            return {"未完了": "goal の依頼IDと完了記録が一致しない"}
+        previous = lines[i - 1] if i else ""
+        digest = pending._headers(previous).get("仕上げ本文SHA256", "")
+        return {"仕上げ本文SHA256": digest}
+    return None
 
 
 def completed_loops(work: Path, chapter: int) -> list[tuple[Path, dict[str, str]]]:
     found = []
     for day in sorted(iter_unit_ids(work, "reader")):
         base = resolve_unit(work, "reader", day).base
+        goal = base / "loop.md"
+        headers = goal_completion(goal, chapter)
+        if headers:
+            found.append((goal, headers))
         for path in sorted(base.glob("loop_*/loop.md")):
             values = pending._headers(path.read_text(encoding="utf-8"))
             if (pending._to_int(values.get("対象章", "")) == chapter and values.get("状態") == "完了"
@@ -124,6 +138,19 @@ def decide(work: Path, chapter: int, target: int | None = None) -> dict:
         if finished:
             digest = result["chapter_sha256"]
             latest, headers = finished[-1]
+            # 日別のgoalと時刻別の通常ループには、同日の完了順を示す共通記録がない。
+            goal_path = latest.parent.parent / "loop.md"
+            goal = next((h for p, h in finished if p == goal_path), None)
+            if goal and ("未完了" in goal or goal.get("仕上げ本文SHA256", "").lower()
+                         != headers.get("仕上げ本文SHA256", "").lower()):
+                result.update(status="wait", next_step="本文の版を確認",
+                              reason="同日にgoalと通常の異なる記録がある",
+                              source=[str(p.relative_to(work)) for p in (goal_path, latest)])
+                return result
+            if "未完了" in headers:
+                result.update(status="wait", next_step="goal の進捗を確認",
+                              reason=headers["未完了"], source=[str(latest.relative_to(work))])
+                return result
             recorded = headers.get("仕上げ本文SHA256", "").lower()
             result["source"] = [str(latest.relative_to(work))]
             if digest and recorded == digest:

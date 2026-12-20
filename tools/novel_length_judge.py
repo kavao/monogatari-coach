@@ -22,6 +22,7 @@ from pathlib import Path
 import re
 import sys
 import time
+from tempfile import TemporaryDirectory
 
 TOOLS = Path(__file__).resolve().parent
 if str(TOOLS) not in sys.path:
@@ -110,6 +111,58 @@ def chapter_text_files(work: Path, chapter: int) -> list[Path]:
         if match and int(match.group(1)) == chapter:
             files.append((int(match.group(2) or 0), path))
     return [path for _, path in sorted(files)]
+
+
+def chapter_hash(work: Path, chapter: int) -> str | None:
+    files = chapter_text_files(work, chapter)
+    if not files:
+        return None
+    if len(files) == 1:
+        return hashlib.sha256(files[0].read_bytes()).hexdigest()
+    digest = hashlib.sha256()
+    for path in files:
+        name = path.relative_to(work).as_posix().encode("utf-8")
+        content = path.read_bytes()
+        digest.update(len(name).to_bytes(8, "big"))
+        digest.update(name)
+        digest.update(len(content).to_bytes(8, "big"))
+        digest.update(content)
+    return digest.hexdigest()
+
+
+def archive_draft(work: Path, loop: Path, state: dict, stage: str, files: list[Path],
+                  chars: int, version: str) -> None:
+    """退避先は章・依頼・工程ごとに固定し、書込みと照合の完了後に公開する。"""
+    if stage not in ("first", "checked"):
+        raise ValueError("不明な退避段階")
+    if stage == "first" and state["base"] != version:
+        raise ValueError("基準稿が変わっています。初稿を取り直さず退避版を確認してください")
+    if stage == "checked" and "first" not in state:
+        raise ValueError("検査前の退避記録がありません。既稿の仕上げでは --draft を外し、新規起草なら上書き前に停止してください")
+    request_key = hashlib.sha256(state["request"].encode()).hexdigest()[:20]
+    folder = loop.parent / "drafts" / f"ch{state['chapter']:02d}-{request_key}" / stage
+    if not folder.resolve().is_relative_to(work.resolve()):
+        raise ValueError("退避先が作品外です")
+    digest = chapter_hash(work, state["chapter"])
+    entry = dict(path=folder.relative_to(work).as_posix(), version=version, chars=chars,
+                 sha256=digest, files=[path.name for path in files])
+    if stage in state and state[stage] != entry:
+        raise ValueError("退避済みの版が異なります")
+    if not folder.exists() and stage not in state:
+        folder.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=folder.parent) as temp:
+            snapshot = Path(temp) / stage
+            snapshot.mkdir()
+            for path in files:
+                (snapshot / path.name).write_bytes(path.read_bytes())
+            if any((snapshot / path.name).read_bytes() != path.read_bytes() for path in files):
+                raise ValueError("退避した本文が一致しません")
+            snapshot.rename(folder)
+    if (not folder.is_dir() or {p.name for p in folder.iterdir()} != set(entry["files"])
+            or any((folder / p.name).read_bytes() != p.read_bytes() for p in files)
+            or chapter_hash(work, state["chapter"]) != digest):
+        raise ValueError("退避稿と現在の本文が一致しません。上書きせず確認してください")
+    state[stage] = entry
 
 
 def scene_floors(work: Path, chapter: int) -> tuple[list[tuple[str, int]], list[str]]:
@@ -217,7 +270,12 @@ def judge_chapter(work: Path, chapter: int, *, target: int | None = None,
                   loop: Path | None = None, request: str | None = None,
                   begin: bool = False, coverage: str | None = None,
                   version: str | None = None, missing_items: list[int] | None = None,
-                  author: str | None = None) -> ChapterLength:
+                  author: str | None = None, draft: str | None = None) -> ChapterLength:
+    if draft and (not loop or coverage or (draft == "checked" and begin)):
+        raise ValueError("退避には分量記録を指定し、章項確認と分けてください")
+    if loop:
+        loop = loop.resolve()
+        work = work.resolve()
     if author is not None and (not author.strip() or not begin):
         raise ValueError("新規依頼の原文は開始時だけ指定してください")
     if missing_items and coverage != "missing":
@@ -230,6 +288,7 @@ def judge_chapter(work: Path, chapter: int, *, target: int | None = None,
     files = chapter_text_files(work, chapter)
     if not files:
         raise FileNotFoundError(f"第{chapter}章の本文ファイルがありません: {work / '_novel_text'}")
+    initial_digest = chapter_hash(work, chapter) if draft else None
     texts = [(path.name, path.read_text(encoding="utf-8")) for path in files]
     chars = sum(count_chars(body, strip_fm=True) for _, body in texts)
     design = work / "design_specification.md"
@@ -349,7 +408,13 @@ def judge_chapter(work: Path, chapter: int, *, target: int | None = None,
     else:
         eligible = True
         reason = "作者の深化依頼" if deepen else "指定量へ累計上限内で調整可能"
-    if loop and (not saved or coverage):
+    new_draft = draft and draft not in state
+    if draft:
+        if initial_digest != chapter_hash(work, chapter):
+            raise ValueError("退避の準備中に本文が変わりました")
+        archive_draft(work, loop, state, draft, files, chars, current)
+        notes.append(f"退避 {draft}: {state[draft]['path']} ({chars}字)")
+    if loop and (not saved or coverage or new_draft):
         with loop.open("a", encoding="utf-8") as out:
             out.write("\n" + key + json.dumps(state, ensure_ascii=False) + "\n")
     return ChapterLength(chapter, chars, [path.name for path in files], target, source,
@@ -388,6 +453,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--loop", type=Path)
     parser.add_argument("--request", help="今回の依頼ID")
     parser.add_argument("--begin", action="store_true")
+    parser.add_argument("--draft", choices=["first", "checked"], help="句読点検査前・通過後の退避")
     parser.add_argument("--coverage", choices=["ok", "missing"])
     parser.add_argument("--author-request", help="作者の新規依頼原文")
     parser.add_argument("--missing-items", nargs="+", type=int)
@@ -400,7 +466,7 @@ def main(argv: list[str] | None = None) -> int:
         result = judge_chapter(args.work, args.chapter, target=args.target, required=args.required,
                                deepen=args.deepen, loop=args.loop, request=args.request,
                                begin=args.begin, coverage=args.coverage, version=args.version,
-                               author=args.author_request, missing_items=args.missing_items)
+                               author=args.author_request, missing_items=args.missing_items, draft=args.draft)
     except (OSError, ValueError) as error:
         print(f"[ERROR] {error}", file=sys.stderr)
         return 2

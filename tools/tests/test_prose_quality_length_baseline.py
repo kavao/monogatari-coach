@@ -247,3 +247,74 @@ def test_same_words_can_start_again_after_completion(draft, goal):
     else:
         path.write_text("対象章: 1\n状態: 完了\n" + old, "utf8")
     assert judge_chapter(work, 1, **again).base_chars == first.cap
+
+
+def test_read_across_parts_and_change_of_version(draft):
+    from novel_chapter_read import read_page
+    from novel_finish_next import chapter_hash
+    work, chapter, _ = draft
+    chapter.write_text("切符を", "utf8")
+    second = chapter.with_name("novel_text01_2.md")
+    second.write_text("渡した。", "utf8")
+    digest = chapter_hash(work, 1)
+    page = read_page(work, 1, size=4)
+    assert "切符を" in page and "渡" in page and "--start 4" in page
+    assert "した。" in read_page(work, 1, 4, digest)
+    second.write_text("渡せず。", "utf8")
+    with pytest.raises(ValueError):
+        read_page(work, 1, 4, digest)
+    with pytest.raises(ValueError):
+        read_page(work, 1, 4)
+
+
+def test_first_and_checked_drafts_are_immutable(draft):
+    from novel_length_judge import latest_record
+    work, chapter, args = draft
+    other = chapter.with_name("novel_text01_2.md")
+    other.write_bytes("止まった。\r\n".encode())
+    first = judge_chapter(work, 1, **args, begin=True, draft="first")
+    judge_chapter(work, 1, **args, draft="first")
+    other.write_text("止まり、戻った。", "utf8")
+    with pytest.raises(ValueError):
+        judge_chapter(work, 1, **args, draft="first")
+    final = judge_chapter(work, 1, **args, draft="checked")
+    record = latest_record(args["loop"], 1)
+    assert record["first"]["version"] == first.version == final.base_version
+    assert record["checked"]["version"] == final.version != first.version
+    assert (work / record["first"]["path"] / other.name).read_bytes() == "止まった。\r\n".encode()
+    assert (work / record["checked"]["path"] / other.name).read_bytes() == other.read_bytes()
+    other.write_text("変更", "utf8")
+    with pytest.raises(ValueError):
+        judge_chapter(work, 1, **args, draft="checked")
+
+
+def test_backup_failure_leaves_loop_and_body_untouched(draft):
+    work, chapter, args = draft
+    old = args["loop"].read_bytes(), chapter.read_bytes()
+    (work / "drafts").write_text("競合", "utf8")
+    with pytest.raises(OSError):
+        judge_chapter(work, 1, **args, begin=True, draft="first")
+    assert old == (args["loop"].read_bytes(), chapter.read_bytes())
+
+
+def test_verify_read_ranges_requires_latest_full_version(draft):
+    from novel_chapter_read import main, verify_ranges
+    from novel_finish_next import chapter_hash
+    work, chapter, _ = draft
+    digest = chapter_hash(work, 1)
+    args = [str(work), "--chapter", "1", "--sha256", digest, "--verify", "0:3000", "3000:5000"]
+    assert main(args) == 0
+    for ranges in (["3000:5000"], ["0:3000"], ["0:3000", "2999:5000"], ["0:5001"]):
+        with pytest.raises(ValueError):
+            verify_ranges(work, 1, digest, ranges)
+    chapter.write_text("い" * 5000, "utf8")
+    assert main(args) == 2
+
+
+def test_existing_finish_cannot_create_checked_draft(draft):
+    work, _, args = draft
+    judge_chapter(work, 1, begin=True, **args)
+    with pytest.raises(ValueError, match="既稿の仕上げ"):
+        judge_chapter(work, 1, draft="checked", **args)
+    assert not (work / "drafts").exists()
+    assert judge_chapter(work, 1, **args).coverage == "要確認"
