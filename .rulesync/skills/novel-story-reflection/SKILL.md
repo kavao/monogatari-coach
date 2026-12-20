@@ -29,7 +29,7 @@ journal / lock / 設計書 / `_meta.md` の原子更新は手編集しない。`
 書く前に `uv run python tools/novel_work_migrate.py novels/<作品> --advise edit` を見る。`_meta.md` に「執筆フェーズ・ステータス」の節が無ければ `uv run python tools/novel_meta_check.py ensure-section novels/<作品> phase-status` で足してから intended_meta を作る（手で節を書き足さない）。移行の勧めは本文の作業の側で一度だけ行い、ストーリー反映で重ねて勧めない。
 
 ### 1. 定量情報の更新（_meta.md）
-- **文字数**: `python tools/novel_char_count.py` を実行し、最新の数値を `_meta.md` の「現在の章・項」節へ反映する。`### 章別文字数` 表がある作品だけ、`python tools/novel_meta_char_table.py render novels/<作品>` の出力を intended_meta の同節へ写す。表が無い作品には作らない。
+- **文字数**: `python tools/novel_char_count.py` を実行し、最新の数値を `_meta.md` の「現在の章・項」節へ反映する。`### 章別文字数` 表がある作品だけ、`python tools/novel_meta_char_table.py render novels/<作品>` の出力を intended_meta の同節へ写す。表が無い作品には作らない。写すときは合計行の下の原稿用紙換算の注記行（`- 原稿用紙換算（400字詰め簡易）: XX.X枚`）も一緒に写す（標準。省かない）。
 - **進捗率**: 全体の章立てに対する現在の到達度を更新する。
 
 ### 2. 定性情報の反映（_meta.md）

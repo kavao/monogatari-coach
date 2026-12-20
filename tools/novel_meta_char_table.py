@@ -122,6 +122,18 @@ def parse_table_rows(section: str) -> tuple[dict[int, int], int | None]:
     return counts, total
 
 
+_RE_GENKO_NOTE = re.compile(r"原稿用紙換算（(\d+)字詰め簡易）\s*[:：]\s*([0-9]+(?:\.[0-9]+)?)\s*枚")
+
+
+def parse_genko_note(section: str) -> tuple[int, float] | None:
+    """表の下の原稿用紙換算の注記行を読む。無ければ None。"""
+
+    matched = _RE_GENKO_NOTE.search(section)
+    if not matched:
+        return None
+    return int(matched.group(1)), float(matched.group(2))
+
+
 def parse_status_map(section: str) -> dict[int, str]:
     statuses: dict[int, str] = {}
     for raw in section.splitlines():
@@ -186,7 +198,7 @@ def cmd_render(work: Path, *, measured_on: str) -> int:
     return 0
 
 
-def cmd_check(work: Path) -> int:
+def cmd_check(work: Path, *, require_genko: bool = False) -> int:
     meta = work / "_meta.md"
     if not meta.is_file():
         print("対象外: _meta.md が無い", file=sys.stderr)
@@ -212,6 +224,28 @@ def cmd_check(work: Path) -> int:
         for item in mismatches:
             print(f"  {item}", file=sys.stderr)
         return 1
+
+    genko = parse_genko_note(section)
+    if genko is None:
+        message = (
+            "原稿用紙換算の注記行が無い"
+            "（`- 原稿用紙換算（400字詰め簡易）: XX.X枚` を合計行の下に置く）"
+        )
+        if require_genko:
+            print(message, file=sys.stderr)
+            return 1
+        print(f"WARN: {message}", file=sys.stderr)
+    else:
+        per_page, pages = genko
+        expected_pages = float(f"{calc_genko_pages(expected_total, per_page):.1f}")
+        if abs(pages - expected_pages) > 1e-9:
+            print(
+                f"原稿用紙換算が集計と一致しない: 注記={pages}枚 集計={expected_pages}枚"
+                f"（{per_page}字詰め）",
+                file=sys.stderr,
+            )
+            return 1
+
     print("OK: 章別文字数は novel_char_count と一致")
     return 0
 
@@ -236,6 +270,11 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="計測日 YYYY-MM-DD（未指定時は実行日）",
     )
+    parser.add_argument(
+        "--require-genko",
+        action="store_true",
+        help="原稿用紙換算の注記行が無いときも終了コード 1 にする（既定は WARN）",
+    )
     args = parser.parse_args(argv)
     repo_root = (args.repo_root or Path(__file__).resolve().parent.parent).resolve()
     try:
@@ -245,7 +284,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.command == "render":
         return cmd_render(work, measured_on=args.measured_on or date.today().isoformat())
-    return cmd_check(work)
+    return cmd_check(work, require_genko=args.require_genko)
 
 
 if __name__ == "__main__":
