@@ -130,37 +130,83 @@ def pick_from_list(
     return items[-1], len(items) - 1, "weighted", weights
 
 
+EXCLUDE_MATCH_KEYS = ("label", "name", "id", "title", "名前", "値", "stage")
+
+
+def _matches_exclude(item: Any, excludes: set[str]) -> bool:
+    if isinstance(item, dict):
+        for k in EXCLUDE_MATCH_KEYS:
+            if k in item and item[k] is not None and str(item[k]) in excludes:
+                return True
+        return False
+    return str(item) in excludes
+
+
+def _expand_excludes(raw: list[str] | None) -> list[str]:
+    if not raw:
+        return []
+    out: list[str] = []
+    for entry in raw:
+        for part in entry.split(","):
+            s = part.strip()
+            if s:
+                out.append(s)
+    return out
+
+
 def run_pick(
     data: Any,
     path_str: str | None,
     *,
     rng: random.Random,
+    excludes: list[str] | None = None,
 ) -> dict[str, Any]:
     target = navigate(data, path_str)
+    ex_list = _expand_excludes(excludes)
+    ex_set = set(ex_list)
     if isinstance(target, list):
-        chosen, index, mode, wlist = pick_from_list(target, rng=rng)
+        pool = target
+        excluded_count = 0
+        if ex_set:
+            pool = [x for x in target if not _matches_exclude(x, ex_set)]
+            excluded_count = len(target) - len(pool)
+            if not pool:
+                raise ValueError(
+                    f"除外の結果、候補が空になりました: exclude={ex_list}"
+                )
+        chosen, index, mode, wlist = pick_from_list(pool, rng=rng)
         out: dict[str, Any] = {
             "picked": chosen,
             "index": index,
             "mode": mode,
             "path": path_str or "",
         }
+        if ex_set:
+            out["excluded_count"] = excluded_count
         if wlist:
             out["weights_used"] = wlist
         return out
     if isinstance(target, dict):
         # 辞書のときは「キー一覧から均等」で1キー選び、値を返すオプションも可能だが、
         # まずはキー名を picked として返す
-        keys = list(target.keys())
+        all_keys = list(target.keys())
+        keys = [k for k in all_keys if k not in ex_set] if ex_set else all_keys
         if not keys:
-            raise ValueError("空のオブジェクトです")
+            raise ValueError(
+                "空のオブジェクトです"
+                if not all_keys
+                else f"除外の結果、候補が空になりました: exclude={ex_list}"
+            )
         k = rng.choice(keys)
-        return {
+        out_dict: dict[str, Any] = {
             "picked": k,
             "value": target[k],
             "mode": "uniform_dict_keys",
             "path": path_str or "",
         }
+        if ex_set:
+            out_dict["excluded_count"] = len(all_keys) - len(keys)
+        return out_dict
     # スカラーなど
     return {
         "picked": target,
@@ -208,6 +254,13 @@ def main(argv: list[str] | None = None) -> int:
         help="独立に繰り返し抽選する回数（既定: 1）",
     )
     parser.add_argument(
+        "--exclude",
+        "-x",
+        action="append",
+        default=None,
+        help="除外する候補（複数回指定可・カンマ区切り可。dict は label/name/id/title/名前/値/stage と照合）",
+    )
+    parser.add_argument(
         "--json",
         action="store_true",
         help="結果を JSON で出力",
@@ -234,7 +287,7 @@ def main(argv: list[str] | None = None) -> int:
 
     results = []
     for _ in range(n):
-        results.append(run_pick(data, args.path, rng=rng))
+        results.append(run_pick(data, args.path, rng=rng, excludes=args.exclude))
 
     if args.json:
         out = results[0] if len(results) == 1 else {"runs": results}
