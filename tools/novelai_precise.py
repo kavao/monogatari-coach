@@ -25,7 +25,7 @@ def fit_reference(image: Image.Image) -> Image.Image:
     ratio = image.width / image.height
     w, h = min(SIZES, key=lambda s: abs(math.log(ratio * s[1] / s[0])))
     scale = min(w / image.width, h / image.height)
-    size = tuple(max(1, round(x * scale)) for x in image.size)
+    size = (max(1, round(image.width * scale)), max(1, round(image.height * scale)))
     fitted = image.convert("RGBA").resize(size, Image.Resampling.LANCZOS)
     canvas = Image.new("RGB", (w, h), "black")
     canvas.paste(fitted, ((w - fitted.width) // 2, (h - fitted.height) // 2), fitted)

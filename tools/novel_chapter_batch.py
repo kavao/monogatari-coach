@@ -10,6 +10,7 @@ from dataclasses import asdict
 from pathlib import Path
 import re
 import sys
+from typing import Any
 
 import chapter_status
 import inspection_flags
@@ -48,13 +49,21 @@ def regular(path):
     require(not path.is_symlink() and path.resolve() == path.absolute(), f"リンク先は対象外 {path}")
 
 
+def body_number(name):
+    """本文ファイル名から (章, 節) を読む。規則外の名前は止める。"""
+    number = story.parse_body_filename(name)
+    if number is None:
+        raise ValueError(f"対象不明 {Path(name).name}")
+    return number
+
+
 def inventory(root):
     files = {}
     regular(root)
     regular(root / TEXT)
     for path in (root / TEXT).iterdir():
         if path.name.lower().startswith("novel_text") and path.suffix.lower() == ".md":
-            require(story.parse_body_filename(path.name), f"対象不明 {path.name}")
+            body_number(path.name)
             regular(path)
             files[f"{TEXT}/{path.name}"] = story.sha256_file(path)
     for name in (DESIGN, META, "config.md", "proposal.md"):
@@ -72,7 +81,7 @@ def inspect_work(work):
     scenes = []
     for scene in sorted(set(iter_unit_ids(work, "writing")) | set(iter_unit_ids(work, "metron"))):
         match = re.match(r"ch(\d+)-", scene)
-        state = asdict(judge_scene(work, scene, int(match[1]))) if match else {"scene_id": scene}
+        state: dict[str, Any] = asdict(judge_scene(work, scene, int(match[1]))) if match else {"scene_id": scene}
         folder = resolve_unit(work, "metron", scene).base
         state["materials"] = [name for name in ("beats.yaml", "contract.yaml", "episodes.yaml")
                               if (folder / name).is_file()]
@@ -127,7 +136,8 @@ def batch_guard(work, record, *, recover=False):
 
 
 def prepare(work, record, first, last):
-    require(first is not None and last is not None and 1 <= first <= last, "旧章の範囲を指定")
+    if first is None or last is None or not 1 <= first <= last:
+        raise ValueError("旧章の範囲を指定")
     with batch_guard(work, record):
         preflight(work, record)
         files = inventory(work)
@@ -149,7 +159,7 @@ def groups(files):
     result = defaultdict(dict)
     for name in files:
         if name.startswith(TEXT + "/"):
-            n, section = story.parse_body_filename(name)
+            n, section = body_number(name)
             part = section or 0
             require(n > 0 and section != 0 and part not in result[n], f"本文番号の重複・不正 {name}")
             result[n][part] = name
@@ -170,7 +180,7 @@ def split_heading(text, name):
         return front, "", body
     heading = matches[0]
     require(len(matches) == 1 and not body[:heading.start()].strip(), f"章見出しは先頭に一つだけ {name}")
-    require(int(heading[1]) == story.parse_body_filename(name)[0], f"章見出しとファイルの章番号が不一致 {name}")
+    require(int(heading[1]) == body_number(name)[0], f"章見出しとファイルの章番号が不一致 {name}")
     tail = body[heading.end():]
     return front, heading[0], body[:heading.start()] + tail.removeprefix("\n")
 

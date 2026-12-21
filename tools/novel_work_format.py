@@ -218,6 +218,8 @@ def diagnose(work: Path, versions: dict, *, updated=()) -> dict:
     previous = {}
     introduced = {}
     created_index = order.index(created) if created in versions else -1
+    # ループ後は最新版（最後の周回）の値を使う。
+    rules, issues, passed, skipped = {}, [], [], []
     for index, (version, rules) in enumerate(versions.items()):
         issues, passed, skipped, delta = [], [], [], []
         for key, spec in rules.items():

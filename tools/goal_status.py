@@ -865,12 +865,14 @@ def chapter_review(work: Path, args, tolerance) -> int:
                         request["state"] = "提示済み"
             if args.write_meta:
                 entry = REVIEW_PREFIX + json.dumps(request, ensure_ascii=False)
+                existing = _RE_BLOCK.search(text)
                 if line:
                     if args.review_request:
                         entry = HISTORY_PREFIX + line[len(REVIEW_PREFIX):] + "\n" + entry
-                    block = _RE_BLOCK.search(text)[0].replace(line, entry, 1)
+                    if existing is None:
+                        raise ValueError("goal の状況枠の欠落・重複を確認")
+                    block = existing[0].replace(line, entry, 1)
                 else:
-                    existing = _RE_BLOCK.search(text)
                     block = existing[0] if existing else render_meta_block(evaluate(work, project_check=False))
                     block = block.replace(BLOCK_END, entry + "\n" + BLOCK_END)
                 if "\r\n" in text:
