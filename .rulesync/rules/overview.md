@@ -58,6 +58,7 @@ globs: ["**/*"]
 | 章を仕上げる・評価して直す | `novel-review-loop`（Friendly の1章一回り。章番号が無いときの章の決め方は `friendly-entry`。Native の「清書だけ」は `novel-refinement-output`） |
 | キャラクター、漫画、挿絵、表紙を扱う | `manga-prompt-ir`、対象の Tag / Illustration / Cover スキル |
 | 画像を生成する | `forge-txt2img` と `image-provider`。dry-run 後、ユーザー承認を得る |
+| 由来を伏せた独立評価・読み比べ・実装前後の読後感検証 | `novel-blind-comparison`。通常の下読み・読み進み・差分確認は従来どおり |
 | 下読み、採点、整合性監査をする | `novel-reader-output` または `novel-evaluation-output`。一貫性監査は設定（design）と本文（text）を分ける |
 | 造語・作品固有の用語を照合する | `novel-evaluation-output`（用語照合）と `_how_to.example/world_glossary.md` |
 | 読み進み感想を場面ごとに残す | `novel-reader-walk` |

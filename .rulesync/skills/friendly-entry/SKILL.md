@@ -6,6 +6,8 @@ description: >-
 targets: ["*"]
 ---
 
+由来を伏せた独立評価の記録、ブラインド比較、初稿と清書後の読み比べ、機能別の読後感検証は `novel-blind-comparison` へ。「予備知識なし」だけなら通常の下読みは `novel-reader-output`、場面ごとの感想は `novel-reader-walk`。意図が曖昧なら保存前に確認する。
+
 ## 目的
 
 Friendly は入口である。作業モード（企画・執筆・清書・評価・チャット）の手前で、どう受けてどう返すかを決める。奥の tools / skills は変えない。

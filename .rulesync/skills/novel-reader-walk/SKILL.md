@@ -7,6 +7,8 @@ description: >-
 targets: ["*"]
 ---
 
+由来を伏せた独立評価・読み比べは `novel-blind-comparison` へ。
+
 ## 目的
 
 Reader Walk（読み進み）で、感想の所在と進行位置を曖昧にしない。

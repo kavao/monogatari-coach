@@ -7,6 +7,8 @@ description: >-
 targets: ["*"]
 ---
 
+由来を伏せた独立評価・読み比べは `novel-blind-comparison` へ。
+
 ## 目的
 
 First Reader Mode と Interest Check Mode で、評価結果の所在を曖昧にしない。
