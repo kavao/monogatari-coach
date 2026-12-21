@@ -206,7 +206,9 @@ def _saved_scene_spans(work: Path, scene_id: str) -> tuple[dict[str, str] | None
         return None, str(error), False
     adopted_ref, candidate_ref, candidate_hash = (
         state.get("adopted_marked_path"), state.get("candidate_path"), state.get("candidate_hash"))
-    if not all(isinstance(v, str) and v for v in (adopted_ref, candidate_ref, candidate_hash)):
+    if not (isinstance(adopted_ref, str) and adopted_ref
+            and isinstance(candidate_ref, str) and candidate_ref
+            and isinstance(candidate_hash, str) and candidate_hash):
         return None, f"{run.name} の保存記録に場面の稿・候補の欄が無い", False
     adopted, candidate = resolve_reference(work, adopted_ref), resolve_reference(work, candidate_ref)
     if not adopted.is_file():
@@ -397,7 +399,7 @@ def render(report: SyncReport) -> str:
         elif state.span_kind == "whole_beat":
             mark = "Beat 全体"
         else:
-            mark = {True: "範囲OK", False: "範囲NG"}.get(state.span_ok, "未確認")
+            mark = "未確認" if state.span_ok is None else ("範囲OK" if state.span_ok else "範囲NG")
         lines.append(f"  {state.episode_id} [{state.scene_id or '—'}]: {mark}" + (f"（{state.detail}）" if state.detail else ""))
     for finding in report.findings:
         lines.append(f"  {finding.level}: {finding.where}: {finding.message}")

@@ -210,6 +210,7 @@ def main(argv: list[str] | None = None) -> int:
     # ── フォルダ作成 + scaffold
     # 新規作成の判定と初期設定を同じ所有者に結び付ける。別プロセスが先に
     # 同じ作品フォルダを作った場合は、既存作品として設定を変更しない。
+    creation_version: str | None = None
     if is_new_target:
         from work_format import load_versions
         import yaml

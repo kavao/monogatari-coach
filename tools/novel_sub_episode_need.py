@@ -409,8 +409,9 @@ def saved_problem(run: Path) -> str | None:
     if report.get("open_issues"):
         return "未解決の検査が残る（open_issues）"
     codes = {f.get("code") for f in report.get("findings", []) if isinstance(f, dict)}
-    if codes & REQUIRED_CODES:
-        return "必須の指摘が残る（" + "、".join(sorted(codes & REQUIRED_CODES)) + "）"
+    remaining = sorted(code for code in REQUIRED_CODES if code in codes)
+    if remaining:
+        return "必須の指摘が残る（" + "、".join(remaining) + "）"
     return None
 
 

@@ -23,6 +23,7 @@ import re
 import sys
 import time
 from tempfile import TemporaryDirectory
+from typing import Any
 
 TOOLS = Path(__file__).resolve().parent
 if str(TOOLS) not in sys.path:
@@ -144,8 +145,8 @@ def archive_draft(work: Path, loop: Path, state: dict, stage: str, files: list[P
     if not folder.resolve().is_relative_to(work.resolve()):
         raise ValueError("退避先が作品外です")
     digest = chapter_hash(work, state["chapter"])
-    entry = dict(path=folder.relative_to(work).as_posix(), version=version, chars=chars,
-                 sha256=digest, files=[path.name for path in files])
+    entry: dict[str, Any] = dict(path=folder.relative_to(work).as_posix(), version=version, chars=chars,
+                                 sha256=digest, files=[path.name for path in files])
     if stage in state and state[stage] != entry:
         raise ValueError("退避済みの版が異なります")
     if not folder.exists() and stage not in state:
@@ -332,15 +333,16 @@ def judge_chapter(work: Path, chapter: int, *, target: int | None = None,
             notes.append(f"{source}: {line.strip()}")
     if notes and not spec and target is None:
         source = "保留（設計書を読めない）"
-    state = saved or dict(chapter=chapter, request=request, base=current, chars=chars,
-                          source=source, target=target, deepen=deepen,
-                          author=author, started=time.time_ns())
+    state: dict[str, Any] = saved or dict(
+        chapter=chapter, request=request, base=current, chars=chars,
+        source=source, target=target, deepen=deepen,
+        author=author, started=time.time_ns())
     if previous and not deepen:
         state.update(base=previous["base"], chars=previous["chars"])
     strict = source.endswith("必須字数")
     estimate = source == "設計の分量目安"
     target_status = target_length_status(target, chars) if target else "保留"
-    if strict and chars < target:
+    if strict and target is not None and chars < target:
         target_status = "below"
     check = "不要"
     pending = state.get("missing_items", [])
@@ -360,7 +362,7 @@ def judge_chapter(work: Path, chapter: int, *, target: int | None = None,
             if pending:
                 check = "報告"
             else:
-                valid = {int(re.match(r"\d+", item)[0]) for item in items}
+                valid = {int(m[0]) for item in items if (m := re.match(r"\d+", item))}
                 if not missing_items or not set(missing_items) <= valid:
                     raise ValueError("抜けた章項の番号を --missing-items で指定してください")
                 pending = sorted(set(missing_items))
@@ -403,13 +405,14 @@ def judge_chapter(work: Path, chapter: int, *, target: int | None = None,
         reason = "目安だけでは増量しない" if estimate else "自動深化不要"
     elif not remaining:
         reason = "累計上限到達。残る不足を報告"
-    elif not can_start_deepen(base, 0 if estimate else target or 0, 0) or (strict and cap < target):
+    elif not can_start_deepen(base, 0 if estimate else target or 0, 0) or (
+            strict and target is not None and cap < target):
         reason = "累計上限では下限に届かない。残る不足を報告"
     else:
         eligible = True
         reason = "作者の深化依頼" if deepen else "指定量へ累計上限内で調整可能"
     new_draft = draft and draft not in state
-    if draft:
+    if draft and loop:  # draft には loop が必須（冒頭で検証済み）
         if initial_digest != chapter_hash(work, chapter):
             raise ValueError("退避の準備中に本文が変わりました")
         archive_draft(work, loop, state, draft, files, chars, current)

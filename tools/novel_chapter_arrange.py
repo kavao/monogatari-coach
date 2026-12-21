@@ -237,7 +237,9 @@ def main(argv=None):
         if old and new and old[2] != new[2]:
             refs = [f"{a}→{b}" for a, b in zip(REFERENCE.findall(old[2]), REFERENCE.findall(new[2])) if a != b]
             label += "【参照変更 " + "、".join(refs) + "】"
-        body = (new or old)[2].replace("\n", "<br>").replace("|", r"\|")
+        item = new or old
+        assert item is not None  # 対応表の行は新旧の少なくとも一方を持つ
+        body = item[2].replace("\n", "<br>").replace("|", r"\|")
         print(f"| {position(old) if old else 'なし'} | {position(new) if new else 'なし'} | {label}{body} |")
     if review:
         print("\n要確認（章項の移動・参照の改番・章外の追加削除を含む原文差分）")
