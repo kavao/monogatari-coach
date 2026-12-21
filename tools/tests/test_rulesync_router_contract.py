@@ -836,7 +836,14 @@ def test_chapter_arrange_separates_consultation_and_approved_design() -> None:
     row = next(line for line in entry.splitlines() if "ここで切っていい？" in line)
     assert name in row and "novel-plot-arrange" in row and "比較のみ" in row
     assert "章構成の相談は比較で終了" in entry
-    for other in ("novel-text-file-output", "novel-refinement-output", "novel-review-loop", "novel-goal-mode"):
+    goal = (skills / "novel-goal-mode/SKILL.md").read_text(encoding="utf-8")
+    section = _section(goal, "## 完了後の章構成相談")
+    assert "完了後の章構成相談" in entry and "作者が明示した場合だけ" in section
+    assert name in section and name not in goal.replace(section, "")
+    assert "連続執筆中の自動採用は禁止" in section
+    for flag in ("--review-request", "--review-check", "--review-done", "--review-cancel"):
+        assert flag in section
+    for other in ("novel-text-file-output", "novel-refinement-output", "novel-review-loop"):
         assert name not in (skills / other / "SKILL.md").read_text(encoding="utf-8")
     skill = (skills / name / "SKILL.md").read_text(encoding="utf-8")
     approval = next(line for line in entry.splitlines() if "採用した分割案" in line)

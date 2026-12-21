@@ -347,6 +347,15 @@ uv run python tools/goal_status.py novels/NNN_作品名 --chapter 3 --chars 4000
 uv run python tools/goal_status.py novels/NNN_作品名 --write-meta
 ```
 
+[完了後に章構成の比較を依頼した場合](../workflow/goal-mode.md#書き終わってから章の区切りを相談する)に限り、次の操作で依頼を管理できます。数字は執筆する章の範囲です。比較したい箇所は `--review-focus` で指定します。
+
+```powershell
+uv run python tools/goal_status.py novels/NNN_作品名 --review-request 3 5 --review-focus "第4章と第5章の境目" --write-meta
+uv run python tools/goal_status.py novels/NNN_作品名 --review-check <登録時のID>
+```
+
+登録時に `--require-fair-copy` や `--chars` を付けると、各章に同じ条件を適用します。清書済みかどうかは現在の章の記録と「章別文字数」表で確認します。表では旧作の「清書」も「清書済」として扱います。「清書中」は未達です。過去の章で表や状態が欠けると終了コード2で `record_issues` に対象章を示します。清書の実績を確認し、章別文字数表に状態を記録してから再確認してください。`--review-check` は読み取り専用です。終了コード0は対象章の機械確認に成功、1は未達・判定不能・途中作業あり、2は依頼IDや記録などの確認が必要です。評価結果など依頼固有の条件は別に確かめます。対象章の問題は `blockers`、作品全体の検査や作業の問題は `project_blockers` に分けて表示します。設計の最終章が読める場合は、その章まで登録できます。新規登録時に前回の提示済み・取消済みの依頼を履歴に残します。比較の提示時は `--review-done <ID> --write-meta`、取消時は `--review-cancel <ID> --write-meta` を使います。各操作で本文や設計書は変更しません。
+
 状態の定義と読み方は [goal モードで依頼する](../workflow/goal-mode.md#状況を確認するgoal_status) を参照してください。
 
 ---
