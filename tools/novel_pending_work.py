@@ -38,9 +38,10 @@ _TOOLS_DIR = Path(__file__).resolve().parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
-from work_paths import WorkPathError, iter_unit_ids, resolve_unit  # noqa: E402
+from work_paths import WorkPathError, iter_unit_ids, new_only_location, resolve_unit  # noqa: E402
 
 KIND_LABEL = {
+    "chapter_arrange": "章構成の反映",
     "loop": "未完了の評価ループ",
     "handoff": "評価2の手渡し待ち",
     "held": "未返答の保留",
@@ -360,9 +361,28 @@ def collect(work: Path) -> Result:
             collect_triage(triage, work, result)
         for findings in sorted(base.glob("dialogue_flow_*/findings.md")):
             collect_findings(findings, work, result)
+    collect_chapter_arrange(work, result)
     collect_character_preview(work, result)
     result.chapter_items.sort(key=lambda item: (item.chapter is None, item.chapter or 0, item.source))
     return result
+
+
+def collect_chapter_arrange(work: Path, result: Result) -> None:
+    # 初期の試行記録も、移動や書き換えをせず検出する。
+    for root in (new_only_location(work, "chapter_arrange"), work / "_work/chapter-arrange"):
+        for path in sorted(root.glob("*/mapping.md")):
+            text = _read(path, work, result)
+            if text is None:
+                continue
+            source = path.relative_to(work).as_posix()
+            state = _headers(text.lstrip("\ufeff")).get("状態")
+            if state in {"反映済み", "取消済み"}:
+                continue
+            if state not in {"準備中", "未完了"}:
+                result.errors.append(f"章構成の反映状態を確認: {source}")
+                continue
+            result.work_items.append(Item("chapter_arrange", None, source,
+                                          "対応表と退避・変更案・正本を照合", state))
 
 
 def collect_character_preview(work: Path, result: Result) -> None:

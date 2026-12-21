@@ -825,3 +825,39 @@ def test_synopsis_opening_ending_routes() -> None:
     leaf = (ROOT / "_how_to.example/synopsis_presentation.md").read_text(encoding="utf-8")
     assert leaf.count("| A12 |") == 1
     assert "A12" in _section(leaf, "## 6. 章出来事（設計書のあらすじ）")
+
+
+def test_chapter_arrange_separates_consultation_and_approved_design() -> None:
+    """入口の分担と比較範囲を確認する。提案の得失は架空例で別途確認する。"""
+    skills = ROOT / ".rulesync" / "skills"
+    name = "novel-chapter-arrange"
+    assert name in (RULES / "overview.md").read_text(encoding="utf-8")
+    entry = (skills / "friendly-entry/SKILL.md").read_text(encoding="utf-8")
+    row = next(line for line in entry.splitlines() if "ここで切っていい？" in line)
+    assert name in row and "novel-plot-arrange" in row and "比較のみ" in row
+    assert "章構成の相談は比較で終了" in entry
+    for other in ("novel-text-file-output", "novel-refinement-output", "novel-review-loop", "novel-goal-mode"):
+        assert name not in (skills / other / "SKILL.md").read_text(encoding="utf-8")
+    skill = (skills / name / "SKILL.md").read_text(encoding="utf-8")
+    approval = next(line for line in entry.splitlines() if "採用した分割案" in line)
+    assert name in approval and "既稿が動く場合は設計だけを変更しない" in approval
+    assert any(name in line and "本文と設計の両方" in line for line in entry.splitlines())
+    batch = _section(skill, "## 既稿の再構成")
+    for step in ("novel_chapter_batch.py", "prepare", "check", "apply --approved", "recover", "publish"):
+        assert step in batch
+    assert "chapter_arrange" in entry and "未解決・読取エラー" in entry
+    consultation, apply = skill.split("## 採用案を未執筆章の設計に反映する", 1)
+    assert "novel_chapter_arrange.py" not in consultation
+    assert "薄い" in consultation and "描写の補修" in consultation
+    assert "novel-plot-arrange" in consultation and "新事件" in consultation
+    assert "changes.json" in apply and "--changes" in apply
+    assert "章をまとめる承認だけでは" in apply
+    plot = (skills / "novel-plot-arrange/SKILL.md").read_text(encoding="utf-8")
+    assert "novel-chapter-arrange" in _section(plot, "### 9. 反映する")
+    for rule in ("mapping.md", "_work/chapter_arrange/", "状態: 準備中", "状態: 未完了", "現行化", "before/", "after/", "novel_chapter_arrange.py", "novel_pending_work.py",
+                 "確定台詞", "CHAPTER_STATUS", "未完了", "承認範囲"):
+        assert rule in apply
+    boundary = next(line for line in skill.splitlines() if line.startswith("| ここで切って"))
+    assert boundary.endswith("| A | — | — |")
+    for rule in ("次章未設計", "合計3案", "別枠1案", "最大4案", "片側だけを動かさない", "novel_char_count.py"):
+        assert rule in skill

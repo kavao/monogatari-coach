@@ -118,7 +118,7 @@ ON の新規場面は「執筆接続の起動判定」に従い `prepare` から
 
 計画: `_workingspace/plans/20261024_work-folder-layout.md`。
 
-- 機械が書く記録（ストーリー反映・執筆接続・METRON・評価の中間）は、新しい作品では `_work/` の下に置く（`_work/story_reflection/`・`_work/writing/<scene_id>/`・`_work/metron/<scene_id>/`・`_work/reader/<YYYYMMDD>/`）。以前からある記録は元の置き場（作品直下の `_story_reflection_op.*`・`_writing/`・`_metron/`・`_reader/_work/`）のまま使う。新しい置き場だけの組（`structure`・`status_moves`・`additions`・`character_preview`）も `_work/` の下に置く。
+- 機械が書く記録（ストーリー反映・執筆接続・METRON・評価の中間）は、新しい作品では `_work/` の下に置く（`_work/story_reflection/`・`_work/writing/<scene_id>/`・`_work/metron/<scene_id>/`・`_work/reader/<YYYYMMDD>/`）。以前からある記録は元の置き場（作品直下の `_story_reflection_op.*`・`_writing/`・`_metron/`・`_reader/_work/`）のまま使う。新しい置き場だけの組（`structure`・`status_moves`・`additions`・`character_preview`・`chapter_arrange`）も `_work/` の下に置く。章割りの承認範囲と反映状態は `_work/chapter_arrange/<日時>/mapping.md` に記録する。
 - 置き場は組（ストーリー反映の3ファイル、執筆接続の場面、METRON の場面、評価の1日分）ごとに一か所。古い置き場だけにあれば古い置き場、新しい置き場だけにあれば新しい置き場、どちらにも無ければ新しい置き場で始め、両方にあれば `CONFLICT` で止まる。判定は `tools/work_paths.py` に一か所で持ち、各ツールはそれを使う。手でパスを推測したり、ファイルを動かしたりしない。
 - `<METRON 場面>` は `uv run python tools/work_paths.py resolve novels/<作品> metron <scene_id>` が返すフォルダ（新しい場面は `_work/metron/<scene_id>/`、以前からある場面は `_metron/<scene_id>/`）。契約・Beat（`contract.yaml`・`beats.yaml`）はこの中に置いたまま、作者が合意する正本として扱う。
 - 保存済みの記録の中のパス（`_writing/…`・`_metron/…`）は書き換えない。読むときに参照先の組を解決し、照合では置き場によらない形にそろえて比べる。
@@ -1731,6 +1731,8 @@ flowchart TD
   - `_meta.md` の「外部メタ情報」を作成・更新し、プラットフォーム投稿用のキャッチコピーや紹介文を生成します。
 
 #### 執筆後のストーリー反映（同期）
+承認済みの複数章の既稿再配分は `novel-chapter-arrange`「既稿の再構成」を使う。METRON OFF の直接反映は `novel_chapter_batch.py` の排他下で、旧版を保全し、本文と設計と進捗を一括検証・復旧する。移動前後の証跡は `_work/chapter_arrange/<作業名>/batch.json` に対象ごとに残す。ON の publish 条件は維持する。
+
 本文の保存・清書の直後に、最新の文字数、起きたイベント、次回タスクを `_meta.md` へ反映します。`_meta.md` の更新だけで完了扱いにせず、対象章を一意に解決したうえで **`design_specification.md` の確定出来事**と実文字数・状態を突き合わせます。結果は `更新` / `差分なし` / `未完了` のいずれかです。解決不能と書込失敗は完了報告しません。テーマ・将来章・CHRONOS / METRON 成果物の自動更新は含めません。機械操作は `python tools/story_reflection_op.py`、形式ズレの補助検出は `python tools/novel_project_check.py <作品> --check-story-sync` です。詳細はスキル **`novel-story-reflection`** を参照してください。
 
 ```mermaid

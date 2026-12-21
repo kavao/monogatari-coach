@@ -475,3 +475,18 @@ def test_steps_before_saving_give_the_resume_point(tmp_path: Path, memo: str, ki
         return
     assert [item.kind for item in items] == [kind]
     assert step in items[0].next_step
+
+
+def test_chapter_arrange_pending_and_recovery(tmp_path):
+    root = tmp_path / "_work/chapter_arrange"
+    for i, state in enumerate(["準備中", "未完了", "反映済み", "取消済み"]):
+        touch(root / str(i) / "mapping.md", f"状態: {state}\n| 旧 | 新 |\n")
+    result = pending.collect(tmp_path)
+    assert [(i.kind, i.detail) for i in result.work_items] == [
+        ("chapter_arrange", "準備中"), ("chapter_arrange", "未完了")]
+    assert "章構成の反映" in pending.render(result)
+    touch(root / "0/mapping.md", "状態: 反映済み\n")
+    touch(root / "1/mapping.md", "状態: 取消済み\n")
+    assert not pending.collect(tmp_path).work_items
+    touch(root / "2/mapping.md", "")
+    assert pending.collect(tmp_path).errors

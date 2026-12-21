@@ -42,6 +42,7 @@ DIR_KIND_ROOTS: dict[str, tuple[str, str]] = {
 # character_preview: 本編起草前の人物プレビューの進行記録（計画 _workingspace/plans/20261221_friendly-character-preview.md）。
 NEW_ONLY_DIRS: dict[str, str] = {
     "structure": "_work/structure",
+    "chapter_arrange": "_work/chapter_arrange",
     "status_moves": "_work/status_moves",
     "additions": "_work/additions",
     "character_preview": "_work/character_preview",
