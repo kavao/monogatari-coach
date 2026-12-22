@@ -48,6 +48,7 @@ jobs:
         run: uv lock --check
 
       - name: Sync environment
+        id: sync
         run: uv sync --locked
 
       - name: Check formatting whitespace
@@ -56,5 +57,7 @@ jobs:
       - name: Run tests
         run: uv run pytest
 
+      # pytest が失敗しても、環境を構築できていれば型エラーも報告する
       - name: Run pyright
+        if: ${{ !cancelled() && steps.sync.outcome == 'success' }}
         run: uv run pyright

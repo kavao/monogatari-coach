@@ -13,6 +13,7 @@
 *.example text eol=lf
 *.lock text eol=lf
 *.sh text eol=lf
+.githooks/* text eol=lf
 
 # Windows scripts may stay CRLF.
 *.bat text eol=crlf

@@ -18,8 +18,8 @@ uv run python tools/install_rulesync.py
 | --- | --- | --- |
 | `.rulesync/rules/`・`.rulesync/skills/` | Rulesync 生成 → 生成整合 → Rulesync 契約テスト | `generate --check` と対象 pytest が成功する |
 | `docs/` | Rulesync 契約テスト → Markdown 差分検査 | 移設済み見出しへの古い参照がなく、`git diff --check` が成功する |
-| `tools/*.py` | 対象の pytest → 構文検査 | 対象テストと `py_compile` が成功する |
-| 複数領域・コミット前 | 総合ゲート | 全 pytest と差分検査が成功する |
+| `tools/*.py` | 対象の pytest → 構文検査 → CI と同じ条件の型検査 | 対象テスト・`py_compile`・`ci_local_check.py` が成功する |
+| 複数領域・コミット前 | 総合ゲート | 生成整合・型検査・全 pytest・差分検査が成功する |
 
 ### ルール・スキルを変更したとき
 
@@ -65,7 +65,19 @@ python -m pytest tools/tests/test_rulesync_router_contract.py -q
 
 # 構文検査: <対象> を変更した Python ファイルへ置き換える
 python -m py_compile tools/<対象>.py
+
+# 型検査: ステージ済みの内容を、CI と同じ条件で検査する
+git add tools/<対象>.py
+uv run python tools/ci_local_check.py
 ```
+
+`ci_local_check.py` は、git の追跡ファイルだけを一時フォルダへ書き出し、Python 3.11 / 3.14 の指定で pyright（型の食い違いを見つける検査）を実行します。検査するのは `git add` した内容だけです。`uv run pyright` を直接実行すると、CI には無い `_how_to/` のファイルも検査に入るため、CI と結果が違うことがあります。
+
+型エラーが出たら、次の順で直します。
+
+1. 値の代入元をたどり、実行時にも起きるバグかを確かめます。バグなら動作を直し、テストを足します。
+2. 実行時に起きないなら、`None` の確認・型注釈・変数の初期化を補います。正常時の動作は変えません。
+3. pyright の設定は緩めません。`# type: ignore` は、`sys.stdout.reconfigure` のように既存の書き方がある箇所に限ります。
 
 対象テストが分からない場合は、コミット前の総合ゲートを実行します。
 
@@ -77,14 +89,37 @@ python -m py_compile tools/<対象>.py
 # ルール生成物の整合を確認する
 python tools/rulesync.py generate --check
 
-# リポジトリの Python テストをすべて実行する
-python -m pytest -q
+# コミットする変更をステージする
+git add <変更したファイル>
 
-# 差分の空白・競合マーカーを検査する
-git diff --check
+# ステージ済みの内容で、型検査・uv.lock の確認・Python テスト全件を実行する
+uv run python tools/ci_local_check.py --full
+
+# ステージ済みの差分の空白・競合マーカーを検査する
+git diff --cached --check
 ```
 
+テストは6つに分けて並列に実行します。CI が失敗したコミットを手元で確かめるときは、`--ref <コミット>` を付けます。
+
 `.rulesync/` を変更していて `generate --check` が失敗した場合は、先に「ルール・スキルを変更したとき」の同期手順を実行します。
+
+## push 前の自動検査
+
+フック（git の操作に合わせて自動で動くスクリプト）を有効にすると、`git push` のたびに、送るコミットを CI と同じ条件で型検査します。型エラーがあると push は止まります。
+
+リポジトリごとに一度だけ、次を実行します。
+
+```powershell
+# 有効にする
+git config core.hooksPath .githooks
+
+# 確認する: .githooks と表示される
+git config --get core.hooksPath
+```
+
+検査には約20秒かかります。テストは実行しないので、コミット前の総合ゲートで確認します。ブランチの削除とタグだけの push では検査しません。
+
+急ぐときは `git push --no-verify` で一度だけ飛ばせます。無効に戻すときは `git config --unset core.hooksPath` を実行します。
 
 ## Cursor に入力する代表シナリオ
 
