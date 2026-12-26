@@ -9,6 +9,8 @@ description: >-
 targets: ["*"]
 ---
 
+起草時は `writing-watchlist`「執筆と評価」に従い、直接起草前は draft、起草後は review を参照する。設計語の実況は `_how_to.example/synopsis_presentation.md` A4 で確認する。
+
 ## 目的
 
 **本文の正本はリポジトリ上の Markdown ファイル**とする。モデルやクライアントによっては、**会話画面にだけ** 章本文を出し、**`_novel_text` を更新しない**ことがある（**Auto 以外・別 LLM 選択時**で起きやすい）。本スキルはその抜けを防ぐ。

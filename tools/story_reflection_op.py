@@ -1047,6 +1047,18 @@ def check_fixed_dialogue(before: str, after: bytes) -> None:
         raise OpError("FIXED_DIALOGUE", f"未完了（{chapters}の確定台詞の追加・消失・原文または順番の変更）")
 
 
+def check_watchlist(meta: Path, proposed: bytes) -> None:
+    from writing_watchlist import section
+
+    try:
+        previous = section(meta.read_text(encoding="utf-8-sig")) if meta.exists() else ""
+        if previous == section(proposed.decode("utf-8-sig")):
+            return
+    except ValueError as exc:
+        raise OpError("STALE_EVIDENCE", str(exc)) from exc
+    raise OpError("STALE_EVIDENCE", "変更前の _meta.md から注意表現の節と変更履歴をそのまま候補に戻してください。原本が破損した場合は _meta.md.watchlist.bak と比較し、該当節だけを復元してください")
+
+
 def cmd_evidence(
     paths: NovelPaths,
     texts: list[str],
@@ -1070,6 +1082,7 @@ def cmd_evidence(
     for path in (intended_design, intended_meta):
         if not path.is_file():
             raise OpError("MISSING", f"意図した全文のファイルが無い: {path}")
+    check_watchlist(paths.meta, intended_meta.read_bytes())
     design_text = paths.design.read_text(encoding="utf-8")
     resolved = [resolve_target(design_text, Path(name).name) for name in texts]
     bad = next((item for item in resolved if not item.get("ok")), None)
@@ -1397,6 +1410,7 @@ def _apply_meta_locked(
         intended_data = source.read_bytes()
         if sha256_bytes(intended_data) != current["intended_meta_sha256"]:
             raise OpError("STALE_EVIDENCE", "未完了（入力ハッシュ不一致）: 置換しようとした _meta.md")
+        check_watchlist(paths.meta, intended_data)
         atomic_write_bytes(paths.meta, intended_data)
         actual = file_hashes(paths, list(texts))
         journal = parse_journal(paths.journal)

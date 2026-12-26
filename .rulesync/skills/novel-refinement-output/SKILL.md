@@ -12,6 +12,8 @@ description: >-
 
 ## 目的
 
+引き締め清書では `writing-watchlist`「執筆と評価」の review と `_how_to.example/synopsis_presentation.md` A4 を参照する。
+
 清書・文章校正フェーズで **どのディレクトリに何を書くか** を曖昧にしない。
 
 - **初稿・執筆の正本**は **`_novel_text/novel_text*.md`**（スキル **`novel-text-file-output`**）。

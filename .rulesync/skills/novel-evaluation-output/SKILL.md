@@ -10,6 +10,8 @@ targets: ["*"]
 
 ## 目的
 
+本文の Editor Score では `writing-watchlist`「執筆と評価」の review を参照する。注意表現の既稿照合だけの依頼は同スキルの一覧手順へ。
+
 First Reader（足切り）通過後の深掘り評価モード（Editor Score / Synopsis）と、足切りを前提にしない Consistency Audit（`design` / `text`）で、評価結果の所在を曖昧にしない。
 
 横断正本は **`.rulesync/rules/workflow-specification.md`** の「評価ファイル命名と役割」および「足切りと深掘り評価の住み分け」。このスキルは、それらの保存条件を満たすための実行手順を定める。

@@ -52,6 +52,7 @@ from novel_glossary import first_chapter_in  # noqa: E402
 from novel_punctuation_metrics import measure_text  # noqa: E402
 from fixed_dialogue import preserves_dialogue, writer_note
 from showing_policy import SHORTFALL_GUIDANCE, writer_policy  # noqa: E402
+from writing_watchlist import draft_notes  # noqa: E402
 from writer_profiles import UNSPECIFIED_IDS, WriterProfile, WriterProfileError, get_profile  # noqa: E402
 from writing_bridge.context_build import (  # noqa: E402
     INSTRUCTION_NOT_PROSE,
@@ -275,6 +276,9 @@ def build_materials(work: Path, scene_id: str, forbidden: list[str], leaves: lis
         design_parts.append(chapter_section)
     policy_section = section(_read(work / "config.md"), "執筆方針", 2)
     before = [policy_section]
+    notes = draft_notes(work, ROOT)
+    if notes:
+        before.append("# 注意表現\n" + INSTRUCTION_NOT_PROSE + "\n" + "\n".join(notes))
     policy = writer_policy(_read(work / "_meta.md"))
     showing = [line for line in policy if line not in policy_section]
     if showing:
@@ -289,7 +293,10 @@ def build_materials(work: Path, scene_id: str, forbidden: list[str], leaves: lis
         path = leaf if leaf.is_absolute() else ROOT / leaf
         if not path.is_file():
             raise BeatDraftError(f"--leaf のファイルが無い: {leaf}")
-        leaf_texts.append(_read(path))
+        leaf_text = _read(path)
+        if path.resolve().name.lower() in {"writing_watchlist.md", "_meta.md"} or "<!-- writing-watchlist:" in leaf_text:
+            raise BeatDraftError("注意表現は自動抽出するため、リストや作品メタを --leaf に指定できません")
+        leaf_texts.append(leaf_text)
     if leaf_texts:
         after.append(
             "# 創作技法（起草で使う葉）\n\n"
@@ -398,7 +405,10 @@ def beat_prompt(
     extra_block = ("\n".join(extras) + "\n\n") if extras else ""
     notes_block = ""
     # ジャンルの芯は、この Beat の core に合う行だけを技法の使い方へ足す（再開の照合は技法の塊ごとに行う）
-    notes = list(craft_notes or []) + [
+    # 旧 run は注意表現を技法メモに混載した。現在の条件は build_materials で一度だけ読む。
+    notes = [note for note in (craft_notes or []) if not re.match(
+        r"^[WP]\d{2,} .+・(?:禁止|原則回避|多用注意)「.*」。?.*。残す条件は", note
+    )] + [
         line["text"] for line in select_core_lines(core_lines or [], beat.get("core"))
     ]
     if notes:

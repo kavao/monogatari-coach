@@ -1225,6 +1225,23 @@ SHOWING_META = """# meta
 """
 
 
+def test_prepare_watchlist(tmp_path, monkeypatch):
+    import writing_watchlist as wl
+    work = _copy_ok(tmp_path)
+    monkeypatch.setattr(wl, "ROOT", tmp_path)
+    monkeypatch.setattr(context_build, "howto_root", lambda: tmp_path)
+    for level, cue in [("多用注意", "間の連発"), ("文脈確認", "確認例")]:
+        wl.main(["put", "--level", level, "--cue", cue, "--condition", "試験", "--reason", "履歴例"])
+    run = _prepare_ok(work)
+    for name in ["context.json", "context.md"]:
+        text = (run / name).read_text(encoding="utf-8")
+        assert "間の連発" in text and "確認例" not in text and "履歴例" not in text
+        assert text.count("間の連発") == 1
+    context = json.loads((run / "context.json").read_text(encoding="utf-8"))
+    assert "間の連発" in context["watchlist_notes"][0]
+    assert not any("間の連発" in s for s in context.get("craft_notes", []))
+
+
 def test_prepare_context_carries_showing_policy_without_axis_ids(tmp_path: Path) -> None:
     work = _copy_ok(tmp_path)
     (work / "_meta.md").write_text(SHOWING_META, encoding="utf-8")

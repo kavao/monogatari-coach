@@ -171,6 +171,45 @@ def test_world_reduced_drops_later_terms() -> None:
     assert "石倉庫の跡" in reduced and "当番表" not in reduced
 
 
+@pytest.mark.parametrize("legacy", [True, False])
+@pytest.mark.parametrize("change", ["keep", "edit", "disable"])
+def test_watchlist_after_prepare(tmp_path, monkeypatch, legacy, change):
+    import writing_watchlist as wl
+    work = _work(tmp_path)
+    monkeypatch.setattr(wl, "ROOT", tmp_path)
+    monkeypatch.setattr(nbd, "ROOT", tmp_path)
+    wl.main(["put", "--level", "多用注意", "--cue", "間の連発", "--condition", "前の指定"])
+    path = work / "_work/writing/ch01-001/run-0001/context.json"
+    context = json.loads(path.read_text(encoding="utf-8"))
+    context["craft_notes"] = ["残す技法"]
+    context.setdefault("craft_notes" if legacy else "watchlist_notes", []).extend(wl.draft_notes(work))
+    path.write_text(json.dumps(context), encoding="utf-8")
+    if change == "disable":
+        wl.main(["disable", "--id", "W01"])
+    if change == "edit":
+        wl.main(["put", "--id", "W01", "--condition", "新しい指定"])
+    writer = FakeWriter(["　水を汲んだ。"] * 9)
+    nbd.draft(work, "ch01-001", "run-0001", writer=writer, log=lambda _: None)
+    assert writer.prompts
+    for prompt in writer.prompts:
+        assert prompt.count("残す技法") == 1
+        assert prompt.count("前の指定") == int(change == "keep")
+        assert prompt.count("新しい指定") == int(change == "edit")
+
+
+def test_watchlist_materials(tmp_path, monkeypatch):
+    import writing_watchlist as wl
+    work = _work(tmp_path)
+    monkeypatch.setattr(wl, "ROOT", tmp_path)
+    monkeypatch.setattr(nbd, "ROOT", tmp_path)
+    for level, cue in [("禁止", "禁止例"), ("文脈確認", "確認例")]:
+        wl.main(["put", "--level", level, "--cue", cue, "--condition", "試験", "--reason", "履歴例"])
+    bg = nbd.build_materials(work, "ch01-001", [], []).background(set())
+    assert "禁止例" in bg and "確認例" not in bg and "履歴例" not in bg
+    with pytest.raises(nbd.BeatDraftError):
+        nbd.build_materials(work, "ch01-001", [], [tmp_path / "_how_to/writing_watchlist.md"])
+
+
 def test_build_materials_picks_chapter_and_skips_showing_axes(tmp_path: Path) -> None:
     work = _work(tmp_path)
     (work / "_meta.md").write_text("## 3.7 見せ方軸\n- 自己像を低く見積もる\n", encoding="utf-8")

@@ -7,6 +7,8 @@ description: >-
 targets: ["*"]
 ---
 
+採否表前の通読と仕上げの引き締め清書では `writing-watchlist`「執筆と評価」の review と `_how_to.example/synopsis_presentation.md` A4 を参照する。
+
 ## 目的
 
 1章の本文を、評価 → 改善 → 仕上げまで一回りする。Editor Score は入れない。goal の中では goal の規則（採否表・保留・再評価・保存経路）が優先する。

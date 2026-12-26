@@ -12,6 +12,7 @@ from metron.contract import load_beat_plan, load_scene_contract
 from metron.models import Beat, instruction_target_chars
 from fixed_dialogue import writer_note
 from showing_policy import SHORTFALL_GUIDANCE, writer_policy
+from writing_watchlist import draft_notes
 
 from .errors import BridgeError
 from .hashes import raw_sha256
@@ -544,6 +545,7 @@ def build_context(
         instruction_chars=instruction,
         chars_floor=chars_floor,
         craft_notes=load_selected_usage(work_root),
+        watchlist_notes=draft_notes(work_root, howto_root()),
         core_lines=load_selected_core(work_root),
         showing_policy=load_showing_policy(work_root),
         states=states,
@@ -627,7 +629,7 @@ def render_context_md(context: ContextDocument) -> str:
             "",
         ]
     )
-    if context.forbidden or context.craft_notes or context.showing_policy:
+    if context.forbidden or context.craft_notes or context.showing_policy or context.watchlist_notes:
         lines.append(INSTRUCTION_NOT_PROSE)
         lines.append("")
     if context.forbidden:
@@ -637,6 +639,10 @@ def render_context_md(context: ContextDocument) -> str:
         lines.append("見せ方（作品の約束。人物と筋は変えず、内心・推測・評価をどこまで書くかだけを決める）:")
         lines.extend(f"- {line}" for line in context.showing_policy)
         lines.append(f"- {SHORTFALL_GUIDANCE}")
+        lines.append("")
+    if context.watchlist_notes:
+        lines.append("注意表現:")
+        lines.extend(f"- {note}" for note in context.watchlist_notes)
         lines.append("")
     if context.craft_notes:
         lines.append("技法の使い方:")

@@ -56,6 +56,25 @@ def invoke(work, action, token=None):
     return batch.main(args)
 
 
+def test_watchlist_preserved(work, capsys):
+    import writing_watchlist as wl
+    wl.main(["put", "--work", str(work), "--cue", "間", "--level", "多用注意", "--condition", "連続"])
+    capsys.readouterr()
+    original = (work / batch.META).read_text(encoding="utf8")
+    section = wl.section(original)
+    record = stage(work)
+    after = record / "after"
+    for damaged in ("", section.replace("連続", "変更"), section.replace("作者指示", "履歴改変")):
+        write(after, batch.META, progress(after) + "\n" + damaged)
+        assert invoke(work, "check") == 1
+        assert "注意表現" in capsys.readouterr().err
+        assert (work / batch.META).read_text(encoding="utf8") == original
+    write(after, batch.META, progress(after) + "\n" + section)
+    assert invoke(work, "check") == 0
+    assert invoke(work, "apply", json.loads(capsys.readouterr().out)["approval"]) == 0
+    assert wl.section((work / batch.META).read_text(encoding="utf8")) == section
+
+
 def test_apply_and_repeat(work, capsys):
     old = batch.inventory(work)
     record = stage(work)

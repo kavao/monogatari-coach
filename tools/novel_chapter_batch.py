@@ -250,6 +250,7 @@ def validate(record, base, new):
     old = base["files"]
     first, last = base["first"], base["last"]
     before, after = record / "before", record / "after"
+    story.check_watchlist(before / META, (after / META).read_bytes())
     require(old["config.md"] == new["config.md"], "設定変更は別作業")
     require(old.get("proposal.md") == new.get("proposal.md"), "企画書の変更は別作業")
     if "proposal.md" in old:
