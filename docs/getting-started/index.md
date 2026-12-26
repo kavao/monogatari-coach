@@ -9,11 +9,11 @@ Monogatari Coach は、チャットへの指示だけで小説の企画・執筆
 Monogatari Coach のリポジトリを取得し、以降のコマンドを実行する場所へ移動します。
 
 ```bash
-git clone https://github.com/kavao/monocri.git
-cd monocri
+git clone https://github.com/kavao/monogatari-coach.git
+cd monogatari-coach
 ```
 
-このガイドのコマンドは、すべて `monocri` のリポジトリルートで実行します。`.env.example`、`howto_init.py`、`tools/` が見える場所です。
+このガイドのコマンドは、すべて `monogatari-coach` のリポジトリルートで実行します。`.env.example`、`howto_init.py`、`tools/` が見える場所です。
 
 ## 2. uv を入れる
 

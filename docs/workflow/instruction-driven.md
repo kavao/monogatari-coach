@@ -73,8 +73,8 @@ API キーの取得先は [Image Generation](../image-generation/index.md#api-�
 
 ```bash
 # リポジトリ取得
-git clone https://github.com/kavao/monocri.git
-cd monocri
+git clone https://github.com/kavao/monogatari-coach.git
+cd monogatari-coach
 
 # Python 依存関係と .venv を作成
 uv sync

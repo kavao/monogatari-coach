@@ -23,8 +23,8 @@ Monogatari Coach は、小説執筆の企画、設計、執筆、推敲、評価
 1. リポジトリを取得
 
 ```bash
-git clone https://github.com/kavao/monocri.git
-cd monocri
+git clone https://github.com/kavao/monogatari-coach.git
+cd monogatari-coach
 ```
 
 2. `uv` を導入して初回セットアップ
