@@ -166,6 +166,7 @@ def publish_status_block(
     *,
     authorization: str,
     dry_run: bool = False,
+    approved_overlap: bool = False,
 ) -> tuple[int, str]:
     if request.request_kind is not RequestKind.STATUS_BLOCK:
         raise BridgeError("JOB_CONFLICT", "not a status_block run")
@@ -209,6 +210,9 @@ def publish_status_block(
                 refs={"path": request.target.text_path},
             )
         composed = compose(current, content)
+        if request.flags.metron.value == "ON":
+            from chapter_baseline import publish_guard
+            publish_guard(text_file, composed, approved_overlap)
         if dry_run:
             action = "remove" if content is None else "write"
             return 0, f"would {action} status block: {text_file}; text hash {text_sha256(composed)}"
@@ -231,6 +235,9 @@ def publish_status_block(
         return 0, f"would resume status block: {text_file}"
 
     if raw_sha256(text_file) != state["intended_raw_sha256"]:
+        if request.flags.metron.value == "ON":
+            from chapter_baseline import publish_guard
+            publish_guard(text_file, composed, approved_overlap)
         if not state.get("backup_path"):
             backup = _next_backup(root, text_file.name)
             shutil.copyfile(text_file, backup)
@@ -240,6 +247,10 @@ def publish_status_block(
         if raw_sha256(text_file) != state["intended_raw_sha256"]:
             raise BridgeError("JOB_CONFLICT", "status block bytes do not match the intended edition")
     _write_report(dest, request, composed)
+    if request.flags.metron.value == "ON":
+        from chapter_baseline import record_publish
+        backup = resolve_work_path(root, str(state["backup_path"])) if state.get("backup_path") else None
+        record_publish(text_file, state["intended_raw_sha256"], "status_block", backup)
     state["status"] = "completed"
     _save_state(dest, state)
     append_journal(

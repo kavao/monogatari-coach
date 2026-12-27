@@ -62,7 +62,7 @@ ON の新規場面は「執筆接続の起動判定」に従い `prepare` から
 
 **config の行**: 作品の config.md の「## 基本情報」表に `| CHARACTER_PREVIEW | IMAGE / TAG / OFF |` を置く。IMAGE / TAG のときは `| CHARACTER_PREVIEW_SCOPE | MAIN / ALL |` も置く（省略時 MAIN。OFF で SCOPE 行がある場合は設定エラー）。行なし・新規未応答は OFF（「未応答・既定 OFF」）。未知値・重複・読込失敗は設定エラー。既存作品への一括追記はしない。改訂枝は設定値だけ継承し、`_work/character_preview/` は写さない。既稿がある枝では自動起動しない。
 
-- Gate A ∧ Gate B のあと、初回の本編草稿が無いときだけ。企画だけの依頼では次の作業として案内して止まる。章の途中作業が先。OFF は通常の執筆前確認へ進む。
+- Gate A ∧ Gate B のあと、初回の本編草稿が無いときだけ。企画だけの依頼では次の作業として案内して止まる。章の途中作業が先。Friendly の未応答 OFF と行なしは `character-preview` の offer で一度案内し、明示 OFF は通常の執筆前確認へ進む。
 - MAIN は proposal.md の人物紹介と character.md の役割から候補を挙げ、作者に追加・除外を確認する。ALL は character.md に個別設定のある全員。新しい必須欄は設けない。
 - TAG と IMAGE は `000_base`（solo なし、danbooru_tags に人名なし）、必要な 000番台、汎用100番台を揃える。手修正は保ち、競合は差分の採否を待つ。TAG は照合までで完了し画像生成を呼ばない。
 - IMAGE は通常衣装の全身立ち絵を一人一枚。`--only-char` と `--variant-id` を一つずつ。V5 精密参照とペア指定は使わない。dry-run の `resolved_model`（本番と同じ別名解決。外部照会なし）が無いときは承認に進まない。
@@ -1807,7 +1807,7 @@ flowchart TD
 
 **起動**:
 
-- `design` は、企画の Gate B の **B4.5** で必ず実行する（新規企画と、明示された Gate B 再実施。手順はスキル **`novel-planning`**）。Gate B の外では、Editor Score と `text` 監査の開始時の **設定鮮度チェック**（`tools/novel_audit_freshness.py check`）で未監査なら、評価の前に1回自動で実行して評価へ戻る（`起動: pre_review`）。First Reader / Interest Check / Reader Walk では鮮度チェックをしない。ユーザーが設定3点の改稿を指示した作業の完了報告では、行末に `設定資料の一貫性を監査して` を示す。
+- `design` は、企画の Gate B の **B4.5** で必ず実行する（新規企画と、明示された Gate B 再実施。手順はスキル **`novel-planning`**）。Gate B の外では、Editor Score と `text` 監査の開始時の **設定鮮度チェック**（`tools/novel_audit_freshness.py check`）で未監査なら、評価の前に1回自動で実行して評価へ戻る（`起動: pre_review`）。First Reader / Interest Check / Reader Walk では鮮度チェックをしない。作者の依頼で設定の意味を変更した場合は `novel-planning`「Gate B の外での設定改稿」で鮮度を判定し、必要なら一度だけ `post_revision` で design を監査する。
 - `text` は自動実行しない。本文保存の完了報告の次手に指示文を出し、ユーザーが依頼したときだけ実行する。
 - 「一貫性を監査して」だけなら、本文が1章以上あれば `text`、なければ `design`。
 

@@ -25,9 +25,11 @@ globs: [".rulesync/**", "tools/**", "docs/**", "_workingspace/**", "rulesync.jso
 
 ## 作品フォルダの機械の記録
 
-- 機械の記録（ストーリー反映・執筆接続・METRON・評価の中間）の置き場は `tools/work_paths.py` が組ごとに決める（新しい組は `_work/` の下、以前からある組は元の場所）。手でパスを推測・移動しない。`<METRON 場面>` は `work_paths.py resolve novels/<作品> metron <scene_id>` の出力。`CONFLICT`・`MIGRATING`・`STALE_LOCATION` は手で片付けず報告する。作品の作業の前は `novel_work_migrate.py --advise <edit|evaluate|read>` に従う（古い構成への移行の勧めは編集で一度だけ、`_meta.md` の節は `novel_meta_check.py ensure-section` で足す）。詳細は `workflow-specification.md`「作品フォルダの機械の記録」。
+- 機械記録の場所は `tools/work_paths.py` で解決し、推測・移動しない。`<METRON 場面>` は `work_paths.py resolve novels/<作品> metron <scene_id>`。`CONFLICT`・`MIGRATING`・`STALE_LOCATION` は報告する。作品作業前に `novel_work_migrate.py --advise <edit|evaluate|read>` に従い、移行案内は編集時一度だけ。`_meta.md` の節追加は `novel_meta_check.py ensure-section`。詳細は `workflow-specification.md`「作品フォルダの機械の記録」。
 
 ## 完了扱い条件
+
+- METRON ON の既稿は `novel-refinement-output`「保存稿との比較」を先に通す。
 
 - ファイル成果物は、正しい正本パスへの書込み後に再読込または対応する検証で確認してから完了と報告する。
 - 画像生成は、ユーザー承認後の本番実行と指定保存先での実ファイル確認を満たしてから完了とする。キャラクタータグ一括は、承認前のチャットに dry-run のプレビューと Python コマンドを書く。詳細手順は `workflow-specification.md` を正とする。
@@ -45,9 +47,9 @@ globs: [".rulesync/**", "tools/**", "docs/**", "_workingspace/**", "rulesync.jso
 ## Consistency Audit
 
 - モードは一つ、スコープは `design`（設定3点どうし）と `text`（本文と設定・章横断）の二つ。点数は付けず、足切りを前提にしない。
-- `design` は企画 Gate B の B4.5 で必ず実行する。Gate B の外では、Editor Score と `text` 監査の開始時に `tools/novel_audit_freshness.py check` が未監査を返したときだけ、評価の前に自動で1回実行して評価へ戻る。`text` は自動実行しない。
+- `design` は Gate B の B4.5 と、Editor Score・本文監査前の未監査時に実行。設定改稿は編集前から `novel-planning` の再監査判定に従う。`text` は手動のみ。
 - 本文が無い作品の B4.5 を除き、監査の指摘で資料や本文を直さない。要確認は常に直さずユーザーへ返す。
-- 保存は `_reader/consistency_<scope>_YYYYMMDD_HHMM.md`。`tools/novel_consistency_audit_lint.py` が終了コード 0（冒頭の件数と指摘表が一致）を返し、`_meta.md` 評価履歴へ `Consistency Audit (design|text)` 行を追記してから完了とする。完了印は「監査済み」とし、「検査済み」「計測済み」を使わない。執筆完了・publish の条件にしない。詳細は `workflow-specification.md`「Consistency Audit Mode」とスキル `novel-evaluation-output`。
+- `_reader/consistency_<scope>_YYYYMMDD_HHMM.md` を保存し、`tools/novel_consistency_audit_lint.py` 終了コード0と `_meta.md` 評価履歴の `Consistency Audit (design|text)` 追記後に「監査済み」とする。執筆完了・publish 条件にしない。詳細は `novel-evaluation-output`。
 
 ## 設計層と提示層
 

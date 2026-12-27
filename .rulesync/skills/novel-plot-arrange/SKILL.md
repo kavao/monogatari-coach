@@ -221,7 +221,7 @@ uv run python -c "import hashlib,sys;print(int(hashlib.sha256(sys.argv[1].encode
   | `diagnose` | 採った案を設計へ反映し、変えた項と前後に因果検査を通し、`design_specification.md` を読み直し、構造方針欄（採った案）を確かめた |
   | `none` | 作者が意図を確かめ、構造方針欄に `none` と意図を書いて読み直した（設計の変更は無い） |
 
-- 設計を変えたモードでは、報告の行末に `設定資料の一貫性を監査して` を示す（`novel-planning`「Gate B の外での設定改稿」と同じ扱い。監査は実行しない）。
+- 設計を変えるモードでは編集前から `novel-planning`「Gate B の外での設定改稿」に従う。
 - 執筆済みの章に及ぶ案は、加筆・改稿工程への引き継ぎ（対象章・採った案・承認の有無）を報告して止まる。
 
 ## 報告

@@ -9,6 +9,8 @@ description: >-
 targets: ["*"]
 ---
 
+METRON ON の既稿では後追い計測・洗練・作業稿作成より先に `novel-refinement-output`「保存稿との比較」を通す。
+
 起草時は `writing-watchlist`「執筆と評価」に従い、直接起草前は draft、起草後は review を参照する。設計語の実況は `_how_to.example/synopsis_presentation.md` A4 で確認する。
 
 ## 目的

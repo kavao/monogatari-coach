@@ -647,6 +647,7 @@ def publish(
     repo_root: Path,
     observations_path: Path | None = None,
     dry_run: bool = False,
+    approved_overlap: bool = False,
 ) -> tuple[int, str]:
     root, dest, request = _paths(work_root, scene_id, run_id)
     if not authorization.strip():
@@ -656,7 +657,7 @@ def publish(
     if request.request_kind is RequestKind.STATUS_BLOCK:
         from .status_block import publish_status_block
 
-        return publish_status_block(root, dest, request, authorization=authorization, dry_run=dry_run)
+        return publish_status_block(root, dest, request, authorization=authorization, dry_run=dry_run, approved_overlap=approved_overlap)
     _refuse_active_repair(dest)
     commands._assert_received_candidates_current(root, dest)
     candidate = _candidate(root, dest)
@@ -675,12 +676,18 @@ def publish(
             if not text_file.is_file() or raw_sha256(text_file) != state.intended_raw_sha256:
                 raise BridgeError("STALE_EVIDENCE", "published text changed after save")
             return 0, f"already published: {text_file}"
+        if request.flags.metron is FlagValue.ON and not _current_is_intended(state, text_file):
+            from chapter_baseline import publish_guard
+            publish_guard(text_file, _assemble(state, scene_body, request.request_kind), approved_overlap)
         if dry_run:
             warning = _check_metron_before_publish(root, dest, request, repo_root, candidate)
             code, message = _dry_run_active_state(dest, request, state, scene_body, text_file)
             return code, message + (f"; {warning}" if warning else "")
     else:
         state = _plan_state(root, request, text_file, candidate, scene_body, authorization)
+        if request.flags.metron is FlagValue.ON:
+            from chapter_baseline import publish_guard
+            publish_guard(text_file, _assemble(state, scene_body, request.request_kind), approved_overlap)
         if dry_run:
             assembled = _assert_assembled_matches_intended(
                 state, scene_body, request.request_kind
@@ -766,6 +773,10 @@ def publish(
         report = load_json_model(dest / "report.json", ReportDocument)
         if not _c1_ready(report):
             return 1, f"canonical text written; C1 incomplete: {text_file}; {message}"
+        if request.flags.metron is FlagValue.ON:
+            from chapter_baseline import record_publish
+            backup = resolve_work_path(root, state.backup_path) if state.backup_path else None
+            record_publish(text_file, state.intended_raw_sha256, "publish", backup)
         state.status = "completed"
         state.stage = "done"
         _save(dest, state)

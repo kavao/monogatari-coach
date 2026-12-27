@@ -28,7 +28,7 @@ Plan Mode の人物プロフィールを、人間が読みやすいまま、Tag 
 - いつ・誰に・何をする／しない・なぜは、圧縮句の意味を資料（ほかの欄・`world.md`・設計・本文）で確かめる観点であり、性格欄に全部書く条件ではない。場面を選ばず言え、動作が浮かぶ気質はそのまま残す。相手や理由を作り足さない。意味が資料から決まらない句は要確認。別の抽象（「厳しい」「不器用」）への言い換えは開いたことにならない。
 - 出来事の句は、設計の項を指してから書く。新しい性格・関係・出来事・章項は足さず、句の所属を移すだけ。「解釈」の欄は足さない。根拠が資料にも本文にも無い句は理由を作らず要確認として返す。
 - 層・四つ・不合格／合格の例は `_how_to/character_profile_prose.md`（無ければ `_how_to.example/character_profile_prose.md`）。
-- 「性格欄をほぐして」「圧縮された性格を解釈して」と頼まれたときは、この層分けだけを単独で行う。Gate B 再実施にはしない（selected の作り直し、転の再配置、B4.5 は走らせない）。対象は指定された作品の `character.md` と、句を戻す先の設計の既存項だけ。書く前に、句ごとに「いまの句」「層」「移し先」「根拠の箇所」を示して作者の承認を待ち、採った分だけ書く。性格に残す文と、目標・倫理観・口調へ移した文は、示す前に `novel-planning` B4 の口語化の7検査（執筆注検査は設計の章項だけに適用し、確定ブロックや提示文には括弧注を足さない）を通す（所属の移動と文の開きは混ぜず、移したあとの文に検査を当てる。開き先の拘束は `novel-planning`「Gate B の外での設定改稿」）。書いたら Read で読み直し、`novel_character_md_check.py --profile plan` を通し、完了報告の行末に `novel-planning`「Gate B の外での設定改稿」の次手の1行を出す。
+- 「性格欄をほぐして」「圧縮された性格を解釈して」と頼まれたときは、この層分けだけを単独で行う。Gate B 再実施にはしない（selected の作り直し、転の再配置、B4.5 は走らせない）。対象は指定された作品の `character.md` と、句を戻す先の設計の既存項だけ。書く前に、句ごとに「いまの句」「層」「移し先」「根拠の箇所」を示して作者の承認を待ち、採った分だけ書く。性格に残す文と、目標・倫理観・口調へ移した文は、示す前に `novel-planning` B4 の口語化の7検査（執筆注検査は設計の章項だけに適用し、確定ブロックや提示文には括弧注を足さない）を通す（所属の移動と文の開きは混ぜず、移したあとの文に検査を当てる。開き先の拘束は `novel-planning`「Gate B の外での設定改稿」）。書いたら Read で読み直し、`novel_character_md_check.py --profile plan` を通し、意味の変更があれば設定改稿の監査判定を行う。
 
 ## 書き方
 
@@ -111,6 +111,6 @@ python tools/novel_character_md_check.py novels/<作品> --profile plan
 
 - 選定レジストリ: `.rulesync/skills/content-pick-registry/SKILL.md`
 - Plan Mode: `.rulesync/skills/novel-planning/SKILL.md`
-- 改稿後の次手: Gate B の外でユーザー指示により `character.md` を改稿したときの完了報告は、`novel-planning` の「Gate B の外での設定改稿」に従い、行末に設定監査の指示文を出す
+- Gate B 外で人物設定を改稿するときは編集前から `novel-planning`「Gate B の外での設定改稿」に従う。
 - 執筆前確認: `.rulesync/skills/novel-project-readiness/SKILL.md`
 - Tag Mode の機械正本: `.rulesync/skills/manga-prompt-ir/SKILL.md`

@@ -336,7 +336,10 @@ def has_draft_text(work: Path) -> bool:
     if not text_dir.is_dir():
         return False
     for path in text_dir.glob("novel_text*.md"):
-        if path.is_file() and path.stat().st_size > 0:
+        if path.is_file() and any(
+            line.strip() and not re.match(r"^#{1,6}(?:\s|$)", line.strip())
+            for line in path.read_text(encoding="utf-8-sig").splitlines()
+        ):
             return True
     return False
 
@@ -423,6 +426,67 @@ def next_step_for(mode: str, status: str) -> str:
     if mode == "TAG" and status == "tags_ready":
         return ""
     return STATUS_NEXT.get(status, "")
+
+
+def offer_status(work: Path, action: str = "check") -> dict[str, Any]:
+    """Friendly only, after both gates and unfinished chapter checks."""
+    settings = load_character_preview(work / "config.md")
+    path = state_dir(work) / "offer.json"
+    if path.exists():
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if (not isinstance(data, dict) or data.get("origin") not in
+                ("default", "missing", "explicit", "unknown") or
+                "answer" not in data or data["answer"] not in (*MODES, None)
+                or "shown_at" not in data or "answered_at" not in data):
+            raise CharacterPreviewError("offer.json の形式が不正です")
+    else:
+        origin = "missing" if not settings.explicit else "unknown"
+        meta = work / "_meta.md"
+        if settings.enabled:
+            origin = "explicit"
+        elif settings.explicit and meta.is_file():
+            lines = [line for line in meta.read_text(encoding="utf-8").splitlines()
+                     if "本編起草前の人物プレビュー" in line or "CHARACTER_PREVIEW" in line]
+            if lines:
+                if "未応答・既定 OFF" in lines[-1]:
+                    origin = "default"
+                elif "OFF" in lines[-1]:
+                    origin = "explicit"
+        data = dict(origin=origin, shown_at=None, answered_at=None,
+                    answer=settings.mode if origin == "explicit" else None)
+    from novel_code_allocate import parse_folder_name
+    folder = parse_folder_name(work.name)
+    eligible = (not (folder and folder.branch) and not settings.enabled and data["origin"] in ("default", "missing")
+                and not data["answer"] and not data["shown_at"]
+                and not has_draft_text(work) and load_state(work) is None)
+    if action != "check":
+        now = datetime.now(timezone.utc).isoformat()
+        if action == "shown":
+            if not eligible:
+                raise CharacterPreviewError("案内対象外です")
+            data["shown_at"] = now
+        elif action == "default":
+            if path.exists() or settings.enabled:
+                raise CharacterPreviewError("既存の回答を初期化できません")
+            data["origin"] = "default"
+            data["answer"] = None
+        elif action in MODES and action == settings.mode:
+            data.update(answer=action, answered_at=now)
+            if not path.exists() and not data["shown_at"]:
+                data["origin"] = "explicit"
+        else:
+            raise CharacterPreviewError("config.md の選択と一致しません")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        from tempfile import NamedTemporaryFile
+        with NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf-8") as tmp:
+            json.dump(data, tmp, ensure_ascii=False, indent=2)
+        Path(tmp.name).replace(path)
+    return {**data, "offer": eligible and action == "check"}
+
+
+def _cmd_offer(args: argparse.Namespace) -> int:
+    print(json.dumps(offer_status(Path(args.novel), args.action), ensure_ascii=False))
+    return 0
 
 
 def pending_work_item(work: Path, settings: CharacterPreviewSettings | None = None) -> tuple[dict[str, str] | None, str | None]:
@@ -658,6 +722,11 @@ def _cmd_list_subjects(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="CHARACTER_PREVIEW の設定と進行記録")
     sub = parser.add_subparsers(dest="command", required=True)
+
+    offer = sub.add_parser("offer", help="初稿前の案内判定と回答記録")
+    offer.add_argument("novel")
+    offer.add_argument("action", nargs="?", default="check", choices=["check", "shown", *MODES])
+    offer.set_defaults(func=_cmd_offer)
 
     load_p = sub.add_parser("load", help="config と進行記録を JSON で出す")
     load_p.add_argument("novel")

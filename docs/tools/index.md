@@ -458,12 +458,25 @@ uv run python tools/novel_pending_work.py novels/NNN_作品名 --json
 
 ---
 
+### `chapter_baseline.py` — METRON の保存稿と現行稿の比較
+
+`compare` で章の差分と保護中の行を調べます。改行コードだけの違いは差分に含めません。保存直前の照合にはファイル全体のハッシュ `current` を使います。比較元が不明なら、作者の承認後に限り `adopt` で現行稿を退避し登録します。`--run` で指定した旧 publish は参考比較だけに使います。
+
+```powershell
+uv run python tools/chapter_baseline.py compare novels/NNN_作品名/_novel_text/novel_text01.md
+```
+
+直接保存は `save <章正本> --expected <current> --candidate <作業稿>` で行い、退避先 `backup` と新しい `current` が返ります。手直しと重なる変更は停止します。作者が該当案を採用した場合だけ `--approved-overlap` を使います。仕上げの全段が終わったら `finish <章正本> --expected <最終保存時のcurrent>` で保護を閉じます。
+
 ### `character_preview.py` — 本編起草前の人物プレビュー
+
+`offer` は未応答や行なしの作品で、初稿前の案内が必要かを返します。改訂枝は対象外です。案内後に末尾へ `shown` を、設定変更後には `TAG`・`IMAGE`・`OFF` のいずれかを付けると履歴を記録します。
 
 作品の `CHARACTER_PREVIEW` 設定と、進行記録（`_work/character_preview/state.json`）を読みます。画像生成の成功判定（接頭辞のスナップショットと今回の1枚）もここです。操作の流れは [本編起草前の人物プレビュー](../workflow/character-preview.md) を参照してください。
 
 ```bash
 # 設定と進行を表示する
+uv run python tools/character_preview.py offer novels/NNN_作品名
 uv run python tools/character_preview.py load novels/NNN_作品名
 
 # 未完了なら途中作業として出す
@@ -1273,6 +1286,8 @@ python tools/novel_evaluation_diff.py novels/NNN_作品名 --all
 ---
 
 ### `novel_audit_freshness.py` — 設定監査の鮮度チェック
+
+設定の内容を変更する前に `hash <作品> --json` の出力を UTF-8 で保存します。全保存後に `revision <作品> --before <保存したJSON> --direct character.md world.md` のように、直接変更した資料だけを指定します。終了コード 0 は不要、1 は設定監査を一度実施、2 は判定不可です。
 
 設定3点（`character.md`・`world.md`・`design_specification.md`）が、最新の設定監査（`_reader/consistency_design_YYYYMMDD_HHMM.md`）のあとに変わったかを確かめます。Monogatari Coach は Editor Score と本文監査の前にこのツールを使い、変わっていれば先に設定監査を行います。LLM は呼ばず、作品ファイルも書き換えません。
 

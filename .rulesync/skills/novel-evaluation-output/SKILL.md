@@ -8,6 +8,8 @@ description: >-
 targets: ["*"]
 ---
 
+改稿後（`post_revision`）は design の保存・lint・`_meta.md` 記録後に `uv run python tools/novel_audit_freshness.py check novels/<作品>` で鮮度を確認する。古ければ未完了。監査不可なら監査済みと記録しない。件数・保存先と前回からの解消・残存・新規を報告し、要判断点だけを尋ねる。再試行・勧誘・自動修正はしない。
+
 ## 目的
 
 本文の Editor Score では `writing-watchlist`「執筆と評価」の review を参照する。注意表現の既稿照合だけの依頼は同スキルの一覧手順へ。
@@ -79,6 +81,7 @@ Editor Score と Synopsis では、評価を開始する前に次の順序で確
 | 「本文の一貫性を監査して」「第1〜3章の一貫性を監査して」 | `text` |
 | 「一貫性を監査して」（指定なし） | 本文が1章以上あれば `text`、なければ `design`。完了報告の先頭に、どちらにしたかを書く |
 | 企画の Gate B（スキル **`novel-planning`** の B4.5） | `design`（`起動: gate_b`） |
+| 作者の設定改稿後の revision が 1 | `design`（`起動: post_revision`） |
 | 評価前の設定鮮度チェックで未監査 | `design`（`起動: pre_review`） |
 
 ### 共通

@@ -255,7 +255,7 @@ uv run python tools/novel_howto_contract_check.py novels/NNN_作品名
 
 作品フォルダ `novels/<作品>/` に、企画・設計・人物・世界観のファイルが揃います。あわせて `_meta.md` の Gate B 記録で、読んだ葉（selected）と読まなかった理由（not_applicable）を確認できます。not_applicable はカタログの残り全部ではなく、プロファイル・ジャンル上の必須候補の見送りと、外れるグループ（ジャンルが「なし」のときの `genre/*` など）です。索引だけの行は選定のメモであり、あとから技法を読み直す一覧ではありません。標準カタログへ技法ファイルを足しても、指示のない作品の selected は増えません。作業用 `_how_to/_index.md` があるときは、標準にだけある新しい葉は作業用へ行を足すまで選定の対象になりません。任意の `pack_id` も、Gate B に書いた作品以外には付きません。足し方は [`docs/project-structure/how-to-area.md`](../project-structure/how-to-area.md) です。
 
-Gate B の完了報告には、設定監査の件数と、要確認（作者が決める項目）の一覧が出ます。監査の中身は `_reader/consistency_design_YYYYMMDD_HHMM.md` で確認できます。企画のあとで設定だけを改稿したときは、報告の末尾に `設定資料の一貫性を監査して` という指示文が出ます。監査の詳しい見方は [Reader Output](reader-output.md#consistency-audit一貫性監査) です。
+Gate B の完了報告には、設定監査の件数と、要確認（作者が決める項目）の一覧が出ます。監査の中身は `_reader/consistency_design_YYYYMMDD_HHMM.md` で確認できます。企画後に設定内容の変更を頼むと、Monogatari Coach は保存後に必要な設定監査を一度行い、前回の指摘が解消したかを報告します。監査の詳しい見方は [Reader Output](reader-output.md#consistency-audit一貫性監査) です。
 
 執筆前には次のコマンドで不足がないか確認できます。
 

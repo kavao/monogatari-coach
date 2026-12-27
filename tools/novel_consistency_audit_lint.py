@@ -7,7 +7,7 @@ Consistency Audit ファイルの体裁検査（Monogatari Coach）。
 LLM / provider は呼ばず、ファイルを書き換えない。
 
 - ファイル名と冒頭の scope が一致する
-- 冒頭に 種別・scope・起動・件数 がある（起動は gate_b / pre_review / user）
+- 冒頭に 種別・scope・起動・件数 がある（起動は gate_b / pre_review / post_revision / user）
 - design は冒頭に設定3点のハッシュがある
 - 「確認した組み合わせ」の節がある
 - 冒頭の件数（矛盾 / 要確認 / 軽微）が、指摘表の判定列の行数と一致する
@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 JUDGMENTS = ("矛盾", "要確認", "軽微")
-LAUNCHES = ("gate_b", "pre_review", "user")
+LAUNCHES = ("gate_b", "pre_review", "post_revision", "user")
 SETTING_FILES = ("character.md", "world.md", "design_specification.md")
 
 _RE_NAME = re.compile(r"^consistency_(design|text)_(\d{8})_(\d{4})\.md$")
@@ -105,8 +105,10 @@ def lint_text(text: str, filename: str) -> LintResult:
     if launch is None:
         result.errors.append("冒頭に「起動」がない")
     elif launch not in LAUNCHES:
-        result.errors.append(f"起動が gate_b / pre_review / user のどれでもない: {launch}")
+        result.errors.append(f"起動が gate_b / pre_review / post_revision / user のどれでもない: {launch}")
 
+    if launch == "post_revision" and (scope or name_scope) != "design":
+        result.errors.append("post_revision は design 専用です")
     if (scope or name_scope) == "design":
         found = {h.group(1) for line in header if (h := _RE_HASH.match(line))}
         missing = [n for n in SETTING_FILES if n not in found]

@@ -10,6 +10,14 @@ description: >-
   「小説全体の会話を自然な流れに」と頼まれたときは、全章の会話だけを通して読み、章をまたいで流れを整える（全体の会話の見直し）。
 ---
 
+## 保存稿との比較
+
+METRON ON の既稿では章ごとに、後追い計測・作業稿作成・仕上げ・直接更新より先に `uv run python tools/chapter_baseline.py compare <章正本>` を実行する。OFF は従来どおり。
+
+- saved で一致なら無言で続行。`protected` にある手直し（0始まりの行範囲、同じ始終値は削除位置）は一致時も保護する。差分があれば追加・削除・変更を短く示し、現行稿から始める。削除を復活させない。差分に重なる修正だけ現行文と案を示し、採否まで保存を保留する。再開時も再比較し、既存の保留を引き継ぐ。
+- unknown では最終保存稿が不明と伝える。旧 publish の完了 run があれば `--run <runフォルダ>` で参考比較できる。reference_only も不明扱い。現行稿を基準にする承認後だけ `uv run python tools/chapter_baseline.py adopt <章正本> --expected <比較時のcurrent>` で退避・登録する。
+- 直接更新の経路では手動退避と正本書込をまとめて `uv run python tools/chapter_baseline.py save <章正本> --expected <比較時のcurrent> --candidate <別ファイルの章全文>` で行う。手直しと重なる修正が止まったら、その案を作者が明示承認した場合だけ `--approved-overlap` を付ける。publish も重なると停止する。採用の明示後だけ同じ候補の dry-run と本番に `--approved-overlap` を付ける。各保存の前に再比較し、作業開始後に変わっていれば停止。publish 経路は既存の退避・保存に任せる。保存結果の backup と current を記録する。計測だけでは基準を更新しない。仕上げの全段が完了し、保留がなく、最終保存時のハッシュが一致した章だけ `uv run python tools/chapter_baseline.py finish <章正本> --expected <最終保存時のcurrent>` で保護を閉じる。途中段・計測・単独の保存では閉じない。失敗時は正本と記録を検査し、未完了とする。
+
 ## 目的
 
 引き締め清書では `writing-watchlist`「執筆と評価」の review と `_how_to.example/synopsis_presentation.md` A4 を参照する。

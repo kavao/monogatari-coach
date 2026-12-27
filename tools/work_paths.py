@@ -46,6 +46,7 @@ NEW_ONLY_DIRS: dict[str, str] = {
     "status_moves": "_work/status_moves",
     "additions": "_work/additions",
     "character_preview": "_work/character_preview",
+    "chapter_baseline": "_work/chapter_baseline",
 }
 
 # まだ無い組（absent）を始める置き場。既定は新しい置き場。書き手のツールがまだ新しい置き場へ

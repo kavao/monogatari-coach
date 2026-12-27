@@ -248,6 +248,8 @@ def main(argv: list[str] | None = None) -> int:
             # _meta.md は手で一から書かず、必須見出しのそろった形で始める（既存は書き換えない）
             meta_path, meta_status = create_initial_meta(novel_dir, creation_version=creation_version)
             actions.append((meta_path.name, meta_status))
+            from character_preview import offer_status
+            offer_status(novel_dir, preview_mode if args.character_preview else "default")
     except MetaError as e:
         print(f"error: _meta.md の作成失敗: {e}", file=sys.stderr)
         return 2

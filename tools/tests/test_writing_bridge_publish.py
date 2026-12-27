@@ -47,8 +47,15 @@ def test_clean_scene_body_collapses_beat_boundary_blanks() -> None:
     assert cleaned == "# 第十二章　題\n\n　一段。\n\n　二段。\n"
 
 
-def _ready(tmp_path: Path, *, allow_publish: bool = True):
+def _ready(tmp_path: Path, *, allow_publish: bool = True, manual_edit: bool = False):
     work = _copy_ok(tmp_path)
+    if manual_edit:
+        import chapter_baseline as baseline
+        chapter = work / "_novel_text" / "novel_text01.md"
+        baseline.record(chapter, baseline.digest(chapter.read_bytes()), "publish")
+        body = chapter.read_text(encoding="utf8")
+        assert "旅行用の上着" in body
+        chapter.write_text(body.replace("旅行用の上着", "作者が直した上着"), encoding="utf8")
     prepare(
         work,
         scene_id="ch01-001",
@@ -326,6 +333,11 @@ def test_publish_writes_canonical_and_backup(tmp_path: Path) -> None:
     assert any("story_sync skipped" in item.note for item in report.findings)
     request = load_model(run / "request.yaml", RequestDocument)
     assert request.target.base_raw_sha256 == raw_sha256(original)
+    import chapter_baseline as baseline
+    # This fixture republishes the same chapter for measurement only.
+    assert before == body
+    assert baseline.compare(original)["source"] == "unknown"
+    assert baseline.reference(original, run) == ("reference_only", body)
     again, again_message = publish(
         work,
         scene_id="ch01-001",
@@ -733,3 +745,20 @@ def test_publish_refuses_unverified_c1(tmp_path: Path) -> None:
     if (run / "report.json").is_file():
         report = load_json_model(run / "report.json", ReportDocument)
         assert report.text_save.value != "success"
+
+
+def test_publish_blocks_reverting_manual_edit(tmp_path: Path) -> None:
+    import chapter_baseline as baseline
+    from writing_bridge.errors import BridgeError
+    work = _ready(tmp_path, manual_edit=True)
+    chapter = work / "_novel_text" / "novel_text01.md"
+    options = dict(scene_id="ch01-001", run_id="run-0001", authorization=AUTH,
+                   repo_root=ROOT, observations_path=OBS)
+    for dry in (True, False):
+        with pytest.raises(BridgeError, match="重なります"):
+            publish(work, dry_run=dry, **options)
+        assert "作者が直した上着" in chapter.read_text(encoding="utf8")
+    code, _ = publish(work, approved_overlap=True, **options)
+    assert code == 0
+    assert baseline.compare(chapter)["changed"] is False
+    assert not baseline.compare(chapter)["protected"]

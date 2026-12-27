@@ -2,7 +2,7 @@
 name: character-preview
 description: >-
   本編の初稿（プロローグを含む）を書く前に、登場人物の外見タグと任意の立ち絵を確認し、
-  採用した特徴を character.md へ残す。config.md の CHARACTER_PREVIEW が IMAGE / TAG のときだけ動く。
+  採用した特徴を character.md へ残す。Friendly の未応答・行なしには一度案内し、IMAGE / TAG で作成を始める。
 targets: ["*"]
 ---
 
@@ -14,9 +14,10 @@ targets: ["*"]
 
 - **起動**: Gate A ∧ Gate B のあと、**プロローグを含む初回の本編草稿がまだ無い**とき。`uv run python tools/character_preview.py load novels/<作品>` で設定と進行を読む。
 - **企画だけの依頼**では次の作業として案内して止まる（起草しない）。
-- **OFF** または行なし（暗黙 OFF）は通常の執筆前確認へ進む。既存作品への一括追記はしない。
+- **OFF・行なしの案内**: Friendly で Gate A・B 後の企画報告と初稿依頼の両方で、途中章を優先し、通常の pending 判定より前に `uv run python tools/character_preview.py offer novels/<作品>` を実行する。Native・改訂枝は除く。`offer: true` のときだけ「本文に入る前に、登場人物の見た目を決められます。タグだけ作る／画像でも確認する／そのまま書く」と提示し、同コマンドの末尾に `shown` を付けて記録する。企画だけなら止まる。初稿依頼で未回答なら既定 OFF のまま続ける。明示 OFF・由来不明・提示済みには再掲しない。
+- 選択・変更時は config の表を更新し、同コマンドの末尾に `TAG` / `IMAGE` / `OFF` を付け回答を記録。進行と別に offer.json を使う。TAG / IMAGE は従来手順へ。読込失敗は停止。
 - **Native** と章の途中作業がある依頼では、このスキルを前に足さない。章の途中作業は `friendly-entry`「途中の章を先に見る」が先。
-- **既稿**（`_novel_text/novel_text*.md` が空でない）がある作品・改訂枝では自動起動しない。設定値だけ継承する。
+- **既稿**（`_novel_text/novel_text*.md` に空白と章見出し以外の本文がある）がある作品・改訂枝では自動起動しない。設定値だけ継承する。
 - 確認完了・TAG のタグ作成済み・明示スキップのあとに「続きを書いて」と言われたら、再確認せず `novel-project-readiness` へ戻る。スキップで config の値は変えない。
 
 ## 設定

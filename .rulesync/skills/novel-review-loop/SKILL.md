@@ -7,6 +7,8 @@ description: >-
 targets: ["*"]
 ---
 
+METRON ON の既稿では後追い計測・洗練・作業稿作成より先に `novel-refinement-output`「保存稿との比較」を通す。
+
 採否表前の通読と仕上げの引き締め清書では `writing-watchlist`「執筆と評価」の review と `_how_to.example/synopsis_presentation.md` A4 を参照する。
 
 ## 目的
