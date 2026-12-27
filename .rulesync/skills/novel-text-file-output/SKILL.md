@@ -33,6 +33,8 @@ METRON ON の既稿では後追い計測・洗練・作業稿作成より先に 
 - 単一章の依頼、`batch_manifest` の各章、既存章への場面追記のどれでも、開始時に対象場面を確定し、ON なら契約を再読する。初稿・再起草では下記の場面表を作ってから `contract.yaml` / `beats.yaml` を整える。章出来事から beats を起こす／直す前に `python tools/novel_beat_intent_check.py <作品> --design-check` の括弧外欠如を見る（助言。約束が外に残っていれば先に括弧分け。終了コードでは止めない）。`python tools/novel_beat_intent_check.py <作品> --scene <id> --paren-check` が終了コード 0 であることを `prepare` の前条件にする（1 なら括弧・欠如動詞・forbidden 定型を直して再開。認識の動詞の助言だけでは止めない）。そのあと `prepare` を実行し、active run を確認して本文作業へ進む。準備できない章はその章で停止し、`_novel_text` を直接追記・先行作成しない。単一章の停止条件はゲートの免除にならない。
 - 章の遷移は `prepare` → 候補作成 → `receive` → `inspect`（必要なら修復・publish・story reflection）を同じ章で完了した証跡を条件にする。`novel_project_check --check-inspection-layers` の終了コードが0でも、未計測警告があれば次章へ進まない。
 - 既存本文の後追い計測も同じゲートを使う。最初の未計測章を拾い、`contract/beats` の欠落を補ってから計測を完了し、次の章へ移る。
+- chapter_review_fields がある作品では起草前に novel_work_format.py の chapter_review と対象章・前章の記入値を読み、意図した反復と例外を保って執筆資料に具体の動作を渡す。未記入・対象外の行は材料にせず、確認候補だけでは起草を止めない。反復候補は連続場面・制約・他要素の変化から自動判定し、既決の設計は維持する。章ごとの質問はせず、作者判断が避けられない場合だけ全章分を一括で推奨案とともに聞く。
+
 - 設計書の章欄ガードは、プロファイルが起動しているとき（`現行化: 契約見送り` の作品は除く）、`chapter_fields` の未記入（空値・filler）**と欄なし**（章見出し欠落を含む）で止める。推奨欄 `chapter_extra_fields` の未記入行は除いて渡す（止めない）。起動条件は `format_manifest.yaml`（selected の葉、設計の深度行、`config.md` の `## 基本情報` 表のジャンル英語ID `body_therapy`）。マニフェストが読めないときも黙殺せず止める。自動で効くのは `writing_bridge` の `prepare`（`new` / `append` / `local_expand`）と `tools/novel_beat_draft.py`。清書の `refine` と章末ブロックは見ない。METRON OFF の通常執筆では起草の前に `uv run python tools/novel_beat_draft.py check-fields novels/<作品> --scene-id <id>` を走らせ、終了コード 0 以外なら本文を書かない。未記入の推奨欄は本文の材料に使わない。
 
 ## 完了の定義（本文出力での適用）

@@ -214,11 +214,11 @@ def _plan_single_chapter_lines(
             if label not in seen_all:
                 ordered.append((label, profile.filler, profile.aliases, False))
                 seen_all.add(label)
-        if not nfm.skip_extra_fields(merged_body, profile):
-            for label in profile.chapter_extra_fields:
-                if label not in seen_all:
-                    ordered.append((label, profile.filler, profile.aliases, True))
-                    seen_all.add(label)
+        extras = () if nfm.skip_extra_fields(merged_body, profile) else profile.chapter_extra_fields
+        for label in extras + profile.chapter_review_fields:
+            if label not in seen_all:
+                ordered.append((label, profile.filler, profile.aliases, True))
+                seen_all.add(label)
 
     # 既存の各欄の現在行インデックスを記録
     existing_idx: dict[str, int] = {}

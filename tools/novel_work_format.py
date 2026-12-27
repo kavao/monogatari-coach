@@ -288,6 +288,7 @@ def diagnose(work: Path, versions: dict, *, updated=()) -> dict:
     return dict(work=work.name, created=created, recorded=recorded, actual=actual, latest=latest,
                 state=state, history=history, mismatch=mismatch, error=error, record=record, passed=passed,
                 skipped=skipped, issues=issues, profile_source=profile_info.get("source_kind"),
+                chapter_review=profile.get("chapter_review", []),
                 catalog=source.as_posix() if source else None, written=written,
                 impact="本文変更なし")
 
@@ -335,6 +336,8 @@ def show(row):
     print(f"{row['work']}  作成 {row['created']} / 記録 {row['recorded']} / "
           f"実態 {row['actual'] or '未確認'} / 最新 {row['latest']}  {row['state']}")
     print(f"  {row['impact']} / プロファイル {row['profile_source'] or '未使用・未取得'}")
+    for note in row.get("chapter_review", []):
+        print(f"  章の確認 {note}")
     for release in row["history"]:
         total = len(release["delta"])
         count = f"（追加・変更 {len(release['applied'])}/{total}）" if total else ""

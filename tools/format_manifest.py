@@ -24,6 +24,7 @@ KNOWN_PROFILE_KEYS = frozenset(
         "config_rows",
         "chapter_fields",
         "chapter_extra_fields",
+        "chapter_review_fields",
         "aliases",
         "skip_when",
         "filler",
@@ -84,6 +85,7 @@ class FormatProfile:
     filler: str
     design_chapter_fields_any: tuple[str, ...] = ()
     config_genre_any: tuple[str, ...] = ()
+    chapter_review_fields: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -196,6 +198,9 @@ def _load_profile(raw: Any) -> FormatProfile:
         filler=filler.strip(),
         design_chapter_fields_any=design_chapter_fields_any,
         config_genre_any=config_genre_any,
+        chapter_review_fields=_as_str_tuple(
+            raw.get("chapter_review_fields"), key=f"{ident}.chapter_review_fields"
+        ),
     )
 
 

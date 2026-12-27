@@ -238,12 +238,20 @@ def check_and_filter_chapter_section(
     blocking = list(nfm.blocking_chapter_labels(chapter_section, active))
     extra_specs: list[tuple[str, str, dict[str, tuple[str, ...]]]] = []
     for profile in active:
-        for label in profile.chapter_extra_fields:
+        for label in profile.chapter_extra_fields + profile.chapter_review_fields:
             extra_specs.append((label, profile.filler, profile.aliases))
     if blocking:
         message = nfm.blocking_chapter_message(chapter, chapter_section, active)
         raise BeatDraftError(message or f"第{chapter}章に欠落の欄があるため執筆を始められない")
-    return _strip_blank_label_lines(chapter_section, extra_specs)
+    filtered = _strip_blank_label_lines(chapter_section, extra_specs)
+    review = [nfm.label_line_re(name) for p in active for label in p.chapter_review_fields
+              for name in nfm.names_for_label(label, p.aliases)]
+    if not review:
+        return filtered
+    return "".join(
+        line for line in filtered.splitlines(keepends=True)
+        if not any((m := pattern.match(line)) and m[1].strip().startswith("対象外") for pattern in review)
+    )
 
 
 def build_materials(work: Path, scene_id: str, forbidden: list[str], leaves: list[Path]) -> Materials:

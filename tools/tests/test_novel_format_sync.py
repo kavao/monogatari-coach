@@ -84,6 +84,82 @@ def _work(tmp_path: Path, *, meta_extra: str = "", design: str | None = None, co
     return work
 
 
+def test_review_fields_independent_of_depth(tmp_path: Path) -> None:
+    import novel_beat_draft as beat
+    import novel_migration_audit as audit
+    import format_manifest as manifest
+
+    catalog = _catalog(tmp_path)
+    path = catalog / "_how_to.example" / "format_manifest.yaml"
+    path.write_text(_MANIFEST.replace("    chapter_extra_fields:",
+                    "    chapter_review_fields: [衣装・露出, シチュエーション]\n    chapter_extra_fields:"),
+                    encoding="utf-8")
+    work = _work(tmp_path)
+    profile = manifest.resolve_work_profiles(work, catalog).active_profiles[0]
+    assert nfs.sync_work(work, apply=True, catalog_root=catalog)["applied"]
+    design = (work / "design_specification.md").read_text(encoding="utf-8")
+    blocks, _ = manifest.parse_chapter_blocks(design)
+    assert len(audit._review_chapters(blocks, profile)) == 6
+    assert all("衣装・露出" in b and "シチュエーション" in b for b in blocks.values())
+    assert not nfs.sync_work(work, apply=True, catalog_root=catalog)["applied"]
+    body = blocks[3].replace(profile.filler, "対象外（不在）", 1)
+    materials = beat.check_and_filter_chapter_section(work, 3, body, profiles=[profile])
+    assert "対象外" not in materials and profile.filler not in materials
+    notes = audit._review_chapters({
+        1: "衣装・露出: A E2／B E1\nシチュエーション: 朝",
+        2: "衣装・露出: B E2／A E1（役割変更）\nシチュエーション: 朝",
+        3: "衣装・露出: 対象外（不在）\nシチュエーション: 対象外",
+    }, profile)
+    assert len(notes) == 3
+    assert any("A 第1章 E2→E1" in note for note in notes)
+    assert any("欄全体" in note for note in notes)
+    assert any("対象外の理由" in note for note in notes)
+
+
+def test_situation_overlap_groups_and_normalizes_roles() -> None:
+    from chapter_situation import repeated_situations
+
+    values = {
+        1: "居室（入口）／夕方・帰宅直後／立つ／待つ側と訪れる側",
+        2: "役割: 待つ側／姿勢: 座る／場所: 居室（窓際）／時間帯: 夕方",
+        3: "居室 / 夕方 / 歩く / 案内役",
+        4: "居室／夕方／歩く／見学者",
+    }
+    note, = repeated_situations(values)
+    assert "第1〜4章" in note and "場所・時間帯・姿勢・役割" in note
+
+
+def test_situation_overlap_respects_gaps_and_distinct_values() -> None:
+    from chapter_situation import repeated_situations
+
+    a = "庭／朝／立つ／案内役"
+    b = "庭／朝・昼／座る／見学者"
+    c = "庭／昼／歩く／受付"
+    assert not repeated_situations({1: a, 2: b, 3: c})
+    assert not repeated_situations({1: a, 2: b, 4: b})
+    assert not repeated_situations({1: "庭／未定／未定／案内役", 2: "庭／未定／未定／受付"})
+    notes = repeated_situations({1: a, 2: a, 4: b, 5: b})
+    assert len(notes) == 2
+
+
+def test_illustration_review_only_older_pages(tmp_path: Path) -> None:
+    import os
+    import novel_migration_audit as audit
+
+    pages = tmp_path / "illustrations" / "pages"
+    pages.mkdir(parents=True)
+    text = tmp_path / "_novel_text" / "novel_text03.md"
+    text.parent.mkdir()
+    text.touch()
+    for chapter, page, stamp in [(3, 1, 100), (3, 2, 300), (4, 1, 100)]:
+        path = pages / f"illustration_{chapter:02d}_p{page:02d}.yaml"
+        path.touch()
+        os.utime(path, (stamp, stamp))
+    os.utime(text, (200, 200))
+    note, = audit._review_illustrations(tmp_path)
+    assert "03_p01" in note and "03_p02" not in note and "04_p01" not in note
+
+
 def test_default_is_read_only(tmp_path: Path) -> None:
     catalog = _catalog(tmp_path)
     work = _work(tmp_path)

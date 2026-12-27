@@ -23,6 +23,7 @@ if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
 import format_manifest as nfm  # noqa: E402
+import chapter_situation  # noqa: E402
 import novel_character_md_check as nchar  # noqa: E402
 import novel_code_allocate as nca  # noqa: E402
 import novel_glossary as ngl  # noqa: E402
@@ -529,6 +530,73 @@ def _config_row_state(text: str, label: str, filler: str) -> str:
     return nfm.STATE_FILLED
 
 
+def _review_chapters(blocks: dict[int, str], profile: nfm.FormatProfile) -> list[str]:
+    """検討用の候補。意図的な反復や例外を機械的な不適合にしない。"""
+    notes = []
+    for label in profile.chapter_review_fields:
+        situations = {}
+        previous = {}
+        stages = {}
+        for number, body in sorted(blocks.items()):
+            state = nfm.field_state(body, label, filler=profile.filler, aliases=profile.aliases)
+            prefix = f"第{number}章 {label}"
+            if state != nfm.STATE_FILLED:
+                notes.append(f"{prefix} " + ("欄なし" if state == nfm.STATE_MISSING else "未記入"))
+                continue
+            match = nfm.find_label_match(body, label, aliases=profile.aliases)
+            value = match[1].strip()
+            if value.startswith("対象外"):
+                if not re.fullmatch(r"対象外（[^（）]*[^\s（）][^（）]*）", value):
+                    notes.append(f"{prefix} 対象外の理由を記入")
+                continue
+            if label == "シチュエーション":
+                situations[number] = value
+                continue
+            key = re.sub(r"\s+", "", value)
+            if previous.get(key) == number - 1:
+                notes.append(f"{prefix} 前章と同一。意図した反復か確認")
+            previous[key] = number
+            # 人物名 E番号 の明示された項だけを比較。説明内の区切りを除く。
+            for part in re.split(r"[/／]", re.sub(r"（[^（）]*）", "", value)):
+                entry = re.fullmatch(r"\s*([^／/]*?)\s*E([0-4])\s*", part)
+                if not entry:
+                    continue
+                for name in entry[1].split("・"):
+                    name = name.strip()
+                    stage = int(entry[2])
+                    if name in stages:
+                        old_number, old = stages[name]
+                        if old_number < number and old > stage:
+                            notes.append(f"{prefix} {name} 第{old_number}章 E{old}→E{stage}。理由を確認")
+                    stages[name] = number, stage
+        if situations:
+            notes.extend(f"{label} {note}" for note in chapter_situation.repeated_situations(situations))
+    return notes
+
+
+def _review_illustrations(work: Path) -> list[str]:
+    """時刻差は再確認の目安。内容の不一致とは判定しない。"""
+    pages = work / "illustrations" / "pages"
+    notes = []
+    if not pages.is_dir():
+        return notes
+    for text in sorted((work / "_novel_text").glob("novel_text*.md")):
+        match = re.fullmatch(r"novel_text(\d+)\.md", text.name)
+        if not match:
+            continue
+        chapter = int(match[1])
+        try:
+            modified = text.stat().st_mtime_ns
+            older = [p.name for p in sorted(pages.glob(f"illustration_{chapter:02d}_p*.yaml"))
+                     if p.stat().st_mtime_ns < modified]
+        except OSError:
+            notes.append(f"第{chapter}章 本文と挿絵の更新日時を確認できない")
+            continue
+        if older:
+            notes.append(f"第{chapter}章 本文更新後のタグ・挿絵を照合（本文より古い YAML: {', '.join(older)}）")
+    return notes
+
+
 def _profile_audit(
     selected: list[str],
     *,
@@ -592,6 +660,8 @@ def _profile_audit(
         if not kind:
             continue
         report["active_profiles"].append(profile.id)
+        if profile.chapter_review_fields:
+            report.setdefault("chapter_review", []).extend(_review_chapters(blocks, profile))
         note = _source_note(profile.source)
         if kind == "selected":
             reason_prefix = f"selected に {_match_note(profile)} があるのに、"
@@ -774,6 +844,8 @@ def inspect_format(
         catalog_root=catalog_root,
     )
     findings.extend(profile_findings)
+    if "chapter_review" in profile_report:
+        profile_report["chapter_review"].extend(_review_illustrations(work))
     findings.extend(_meta_yaml_findings(work))
     return findings, selected, profile_report
 
@@ -860,7 +932,9 @@ def _print_human(payload: dict[str, Any]) -> None:
             print(f"  {title} ({len(items)})")
             for text in items:
                 print(f"  - {text}")
-    if not payload["findings"]:
+    for note in profile_report.get("chapter_review", []):
+        print(f"章の確認: {note}")
+    if not payload["findings"] and not profile_report.get("chapter_review"):
         print("指摘なし")
 
 
@@ -902,13 +976,17 @@ def scan_all_works(
         )
         if manifest_info is None and report.get("manifest"):
             manifest_info = report["manifest"]
-        if report["missing"] or report["blank"] or report["skipped"]:
+        review = report.get("chapter_review", [])
+        if "chapter_review" in report:
+            review.extend(_review_illustrations(work))
+        if report["missing"] or report["blank"] or report["skipped"] or review:
             rows.append(
                 {
                     "work": work.name,
                     "missing": len(report["missing"]),
                     "blank": len(report["blank"]),
                     "skipped": len(report["skipped"]),
+                    "chapter_review": len(review),
                     "findings": len(findings),
                 }
             )
@@ -939,7 +1017,7 @@ def _print_scan(payload: dict[str, Any]) -> None:
     for row in payload["rows"]:
         print(
             f"- {row['work']}: 欄なし {row['missing']} / 未記入 {row['blank']}"
-            f" / 対象外・見送り {row['skipped']}"
+            f" / 対象外・見送り {row['skipped']} / 章の確認 {row['chapter_review']}"
         )
 
 
