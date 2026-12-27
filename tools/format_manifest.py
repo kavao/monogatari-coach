@@ -43,6 +43,27 @@ DEPTH_LEVEL = re.compile(r"(?:深度)?Lv\.(\d+)")
 STATE_MISSING = "missing"
 STATE_BLANK = "blank"
 STATE_FILLED = "filled"
+CURRENTIZE_DECLINE = re.compile(
+    r"^\s*[-*]?\s*\*{0,2}現行化\*{0,2}\s*[:：]\s*契約見送り（[^）]+）\s*$",
+    re.M,
+)
+
+
+def has_currentize_decline(meta_text: str) -> bool:
+    """`_meta.md` に現行化・契約見送りの行があるか。"""
+    return bool(meta_text) and CURRENTIZE_DECLINE.search(meta_text) is not None
+
+
+@dataclass(frozen=True)
+class WorkProfileState:
+    manifest: "FormatManifest | None"
+    declined: bool
+    selected: tuple[str, ...]
+    active: tuple[tuple["FormatProfile", str], ...]
+
+    @property
+    def active_profiles(self) -> list["FormatProfile"]:
+        return [profile for profile, _kind in self.active]
 
 
 class ManifestError(ValueError):
@@ -62,6 +83,7 @@ class FormatProfile:
     skip_extra_when: str
     filler: str
     design_chapter_fields_any: tuple[str, ...] = ()
+    config_genre_any: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -131,7 +153,11 @@ def _load_profile(raw: Any) -> FormatProfile:
         match.get("design_chapter_fields_any"),
         key=f"{ident}.match.design_chapter_fields_any",
     )
-    extra_match = set(match) - {"selected_any", "design_chapter_fields_any"}
+    config_genre_any = _as_str_tuple(
+        match.get("config_genre_any"),
+        key=f"{ident}.match.config_genre_any",
+    )
+    extra_match = set(match) - {"selected_any", "design_chapter_fields_any", "config_genre_any"}
     if extra_match:
         raise ManifestError(f"{ident}: match の未知のキー: " + ", ".join(sorted(extra_match)))
     skip_when = raw.get("skip_when") or {}
@@ -169,6 +195,7 @@ def _load_profile(raw: Any) -> FormatProfile:
         skip_extra_when=skip_extra,
         filler=filler.strip(),
         design_chapter_fields_any=design_chapter_fields_any,
+        config_genre_any=config_genre_any,
     )
 
 
@@ -220,22 +247,207 @@ def _norm_id(value: str) -> str:
     return value.replace("\\", "/").lower()
 
 
+def config_table_cell(text: str, label: str) -> str | None:
+    """`## 基本情報` の最初の Markdown 表の行の値。表や行が無ければ None。"""
+    from inspection_flags import _basic_info_table_rows
+
+    target = label.strip()
+    for cells in _basic_info_table_rows(text.splitlines()):
+        if len(cells) >= 2 and cells[0].strip() == target:
+            return cells[1].strip()
+    return None
+
+
+def resolve_work_profiles(
+    work: Path,
+    catalog_root: Path | None = None,
+    *,
+    selected: list[str] | None = None,
+    meta_text: str | None = None,
+    design_text: str | None = None,
+    config_text: str | None = None,
+) -> WorkProfileState:
+    """作品の有効プロファイルを共通手順で解決する。ManifestError は黙殺せず送出する。"""
+    root = catalog_root or repo_root()
+    manifest = load_repo_manifest(root)
+    if manifest is None:
+        return WorkProfileState(manifest=None, declined=False, selected=(), active=())
+
+    if meta_text is None:
+        meta_path = work / "_meta.md"
+        meta_text = meta_path.read_text(encoding="utf-8-sig") if meta_path.is_file() else ""
+    if has_currentize_decline(meta_text):
+        return WorkProfileState(manifest=manifest, declined=True, selected=(), active=())
+
+    if selected is None:
+        if meta_text:
+            import novel_howto_contract_check as nhc
+
+            contract = nhc.check_meta(meta_text, root)
+            selected_tuple = tuple(
+                leaf.relative_id.replace("\\", "/")
+                for leaf in contract.selected
+                if leaf.relative_id
+            )
+        else:
+            selected_tuple = ()
+    else:
+        selected_tuple = tuple(selected)
+
+    if design_text is None:
+        design_path = work / "design_specification.md"
+        design_text = design_path.read_text(encoding="utf-8-sig") if design_path.is_file() else ""
+    if config_text is None:
+        config_path = work / "config.md"
+        config_text = config_path.read_text(encoding="utf-8-sig") if config_path.is_file() else ""
+
+    active: list[tuple[FormatProfile, str]] = []
+    for profile in manifest.profiles:
+        kind = profile_activation_kind(
+            list(selected_tuple),
+            profile,
+            design_text=design_text,
+            config_text=config_text,
+        )
+        if kind:
+            active.append((profile, kind))
+    return WorkProfileState(
+        manifest=manifest,
+        declined=False,
+        selected=selected_tuple,
+        active=tuple(active),
+    )
+
+
+def config_genre_tokens(text: str) -> tuple[str, ...]:
+    """`config.md` のジャンル行を照合用トークンにする。`body_therapy` と `genre/body_therapy.md` の両方を見る。"""
+    raw = config_table_cell(text, "ジャンル")
+    if not raw:
+        return ()
+    tokens: list[str] = []
+    seen: set[str] = set()
+    for part in re.split(r"[,、/／\s]+", raw):
+        piece = part.strip().strip("`")
+        if not piece:
+            continue
+        candidates = [_norm_id(piece)]
+        stem = Path(piece.replace("\\", "/")).stem
+        if stem:
+            candidates.append(_norm_id(stem))
+        for item in candidates:
+            if item and item not in seen:
+                seen.add(item)
+                tokens.append(item)
+    return tuple(tokens)
+
+
+_CHAPTER_HEAD = re.compile(r"^[ \t]*(#{2,4})\s*第\s*(\d+)\s*章")
+_HEADING = re.compile(r"^[ \t]*(#{1,6})\s")
+
+
+def chapter_spans(lines: list[str]) -> list[tuple[int, int, int]]:
+    """章番号、見出し行、終了行（含まない）。次の章は見出しが深くても別章。"""
+    spans = []
+    current = None
+    for i, line in enumerate(lines):
+        chapter = _CHAPTER_HEAD.match(line)
+        heading = _HEADING.match(line)
+        if current is not None and (chapter or (heading and len(heading[1]) <= level)):
+            spans.append((current, start, i))
+            current = None
+        if chapter:
+            current, start, level = int(chapter[2]), i, len(chapter[1])
+    if current is not None:
+        spans.append((current, start, len(lines)))
+    return spans
+
+
+def parse_chapter_blocks(design_text: str) -> tuple[dict[int, str], list[int]]:
+    """章見出しごとの本文。同じ第N章が複数あれば結合し、重複番号を返す。"""
+    lines = design_text.splitlines()
+    blocks: dict[int, str] = {}
+    duplicates: list[int] = []
+    for number, start, end in chapter_spans(lines):
+        body = "\n".join(lines[start:end])
+        if number in blocks:
+            duplicates.append(number)
+            body = blocks[number] + "\n" + body
+        blocks[number] = body
+    return blocks, duplicates
+
+
+def profile_activation_kind(
+    selected: list[str],
+    profile: FormatProfile,
+    *,
+    design_text: str = "",
+    config_text: str = "",
+) -> str | None:
+    """起動理由。selected / design_fields / config_genre。起動しなければ None。"""
+    have = {_norm_id(item) for item in selected}
+    for want in profile.selected_any:
+        key = _norm_id(want)
+        if key in have or any(item.endswith("/" + key) for item in have):
+            return "selected"
+    if design_text and profile.design_chapter_fields_any:
+        blocks, _ = parse_chapter_blocks(design_text)
+        for body in blocks.values():
+            for label in profile.design_chapter_fields_any:
+                if find_label_match(body, label, aliases=profile.aliases) is not None:
+                    return "design_fields"
+    if config_text and profile.config_genre_any:
+        have_genre = set(config_genre_tokens(config_text))
+        for want in profile.config_genre_any:
+            if _norm_id(want) in have_genre:
+                return "config_genre"
+    return None
+
+
 def profile_active(
     selected: list[str],
     profile: FormatProfile,
     *,
     design_text: str = "",
+    config_text: str = "",
 ) -> bool:
-    have = {_norm_id(item) for item in selected}
-    for want in profile.selected_any:
-        key = _norm_id(want)
-        if key in have or any(item.endswith("/" + key) for item in have):
-            return True
-    if design_text and profile.design_chapter_fields_any:
-        for label in profile.design_chapter_fields_any:
-            if find_label_match(design_text, label, aliases=profile.aliases) is not None:
-                return True
-    return False
+    return profile_activation_kind(
+        selected,
+        profile,
+        design_text=design_text,
+        config_text=config_text,
+    ) is not None
+
+
+def blocking_chapter_labels(body: str, profiles: list[FormatProfile]) -> tuple[str, ...]:
+    """`chapter_fields` の未記入または欄なし。"""
+    blocking: list[str] = []
+    for profile in profiles:
+        for label in profile.chapter_fields:
+            state = field_state(body, label, filler=profile.filler, aliases=profile.aliases)
+            if state in (STATE_BLANK, STATE_MISSING) and label not in blocking:
+                blocking.append(label)
+    return tuple(blocking)
+
+
+def blocking_chapter_message(chapter: int, body: str, profiles: list[FormatProfile]) -> str | None:
+    """執筆ガード用の一文。止まらなければ None。"""
+    blocking = blocking_chapter_labels(body, profiles)
+    if not blocking:
+        return None
+    has_blank = any(
+        field_state(body, label, filler=profile.filler, aliases=profile.aliases) == STATE_BLANK
+        for profile in profiles
+        for label in profile.chapter_fields
+        if label in blocking
+    )
+    has_missing = any(
+        field_state(body, label, filler=profile.filler, aliases=profile.aliases) == STATE_MISSING
+        for profile in profiles
+        for label in profile.chapter_fields
+        if label in blocking
+    )
+    kind = "未記入または欠落の欄" if (has_blank and has_missing) else ("欠落の欄" if has_missing else "未記入の欄")
+    return f"第{chapter}章に{kind}があるため執筆を始められない: " + "・".join(blocking)
 
 
 def names_for_label(label: str, aliases: dict[str, tuple[str, ...]] | None = None) -> tuple[str, ...]:

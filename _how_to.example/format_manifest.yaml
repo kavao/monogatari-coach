@@ -1,5 +1,5 @@
 schema_version: 1
-updated_at: "2026-12-20"
+updated_at: "2026-12-27"
 profiles:
   - id: body_therapy
     source: working
@@ -7,6 +7,10 @@ profiles:
       selected_any:
         - genre/body_therapy.md
         - episode/mature/epsode_mature_progression.md
+      design_chapter_fields_any:
+        - 深度
+      config_genre_any:
+        - body_therapy
     config_rows:
       - 治療深度
       - 妊娠

@@ -728,6 +728,25 @@ def test_profile_declined_with_selected_skips_all_profile_findings(tmp_path: Pat
     assert any("契約見送り" in item for item in payload["profile_report"]["skipped"])
 
 
+def test_profile_fires_from_config_genre_without_selected_or_depth(tmp_path: Path) -> None:
+    work = _work(tmp_path)
+    (work / "config.md").write_text(
+        "## 基本情報\n\n| 項目 | 内容 |\n|------|------|\n| novel_ID | 001 |\n"
+        "| ジャンル | body_therapy |\n",
+        encoding="utf-8",
+    )
+    (work / "design_specification.md").write_text(
+        "# 設計書\n\n## 3. 章構成\n\n### 第1章 はじまり\n**手当て**: 肩から背\n"
+        "**分量目安**：4000字\n**状態変化**: 変わる\n",
+        encoding="utf-8",
+    )
+    payload = nma.audit_work(work, novels_root=work.parent)
+    chapter = _findings(payload, "profile_chapter")
+    assert any("深度" in item["message"] for item in chapter)
+    assert any("越え方" in item["message"] for item in chapter)
+    assert any("ジャンルが body_therapy" in item["message"] for item in chapter)
+
+
 def test_profile_depth_alias_counts_as_filled(tmp_path: Path) -> None:
     work = _work(tmp_path)
     (work / "_meta.md").write_text(_selected_meta("genre/body_therapy.md"), encoding="utf-8")

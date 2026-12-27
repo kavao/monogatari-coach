@@ -836,3 +836,60 @@ def test_build_materials_refuses_unfilled_chapter_fields(tmp_path: Path) -> None
     )
     with pytest.raises(nbd.BeatDraftError, match="未記入の欄"):
         nbd.build_materials(work, "ch01-001", [], [])
+
+
+def test_check_fields_cli_stops_on_config_genre_without_depth(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    work = _work(tmp_path)
+    (work / "config.md").write_text(
+        CONFIG.replace("| novel_ID | 900 |", "| novel_ID | 900 |\n| ジャンル | body_therapy |"),
+        encoding="utf-8",
+    )
+    code = nbd.main(["check-fields", str(work), "--scene-id", "ch01-001"])
+    assert code == 2
+    err = capsys.readouterr().err
+    assert "深度" in err
+    assert "執筆を始められない" in err
+
+
+@pytest.mark.parametrize("heading", ["#### 第1章", "### 第 1 章", "### 第01章"])
+def test_chapter_fields_and_materials_share_headings(tmp_path: Path, heading: str) -> None:
+    work = _work(tmp_path)
+    (work / "design_specification.md").write_text(
+        f"{heading} はじまり\n**深度**: 深度Lv.1\n**越え方**: 越え方①\n#### 第2章\n次章のみ\n",
+        encoding="utf-8",
+    )
+    assert nbd.main(["check-fields", str(work), "--scene-id", "ch01-001"]) == 0
+    bg = nbd.build_materials(work, "ch01-001", [], []).background(set())
+    assert "越え方①" in bg
+    assert "次章のみ" not in bg
+    assert nbd.main(["check-fields", str(work), "--scene-id", "ch02-001"]) == 2
+
+
+def test_check_fields_cli_ok_and_declined_and_missing_heading(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    work = _work(tmp_path)
+    (work / "config.md").write_text(
+        CONFIG.replace("| novel_ID | 900 |", "| novel_ID | 900 |\n| ジャンル | body_therapy |"),
+        encoding="utf-8",
+    )
+    (work / "design_specification.md").write_text(
+        "### 第1章 はじまり\n**深度**: 深度Lv.1\n**越え方**: 越え方①\n",
+        encoding="utf-8",
+    )
+    assert nbd.main(["check-fields", str(work), "--scene-id", "ch01-001"]) == 0
+    assert "OK" in capsys.readouterr().out
+
+    # 見出し欠落でも止める
+    assert nbd.main(["check-fields", str(work), "--scene-id", "ch02-001"]) == 2
+    assert "深度" in capsys.readouterr().err
+
+    # build_materials も見出し欠落で素通りしない
+    with pytest.raises(nbd.BeatDraftError, match="深度"):
+        nbd.build_materials(work, "ch02-001", [], [])
+
+    # 契約見送りはスキップ
+    (work / "_meta.md").write_text("- **現行化**: 契約見送り（2026-12-27）\n", encoding="utf-8")
+    assert nbd.main(["check-fields", str(work), "--scene-id", "ch02-001"]) == 0

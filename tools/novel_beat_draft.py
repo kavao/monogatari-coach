@@ -109,13 +109,11 @@ def chapter_number(scene_id: str) -> int:
 
 def chapter_heading(design: str, chapter: int) -> tuple[str, str]:
     """設計書の「第N章」の見出しの題と、その節。無ければ（第N章, 空）。"""
-    for level in (2, 3, 4):
-        pat = re.compile(rf"^{'#' * level}\s+(第\s*{chapter}\s*章.*)$")
-        for line in design.splitlines():
-            m = pat.match(line.strip())
-            if m:
-                return m.group(1).strip(), section(design, re.escape(m.group(1).strip()), level)
-    return f"第{chapter}章", ""
+    blocks, _ = nfm.parse_chapter_blocks(design)
+    body = blocks.get(chapter, "").strip()
+    if not body:
+        return f"第{chapter}章", ""
+    return body.splitlines()[0].lstrip("#").strip(), body
 
 
 def characters_reduced(character_md: str, show: set[str]) -> str:
@@ -189,25 +187,11 @@ class Materials:
 
 
 def _active_manifest_profiles(work: Path) -> list[nfm.FormatProfile]:
-    meta_path = work / "_meta.md"
-    if not meta_path.is_file():
-        return []
     try:
-        manifest = nfm.load_repo_manifest()
-    except nfm.ManifestError:
-        return []
-    if manifest is None:
-        return []
-    import novel_howto_contract_check as nhc
-
-    contract = nhc.check_meta(_read(meta_path), ROOT)
-    selected = [leaf.relative_id.replace("\\", "/") for leaf in contract.selected if leaf.relative_id]
-    design_text = _read(work / "design_specification.md")
-    return [
-        profile
-        for profile in manifest.profiles
-        if nfm.profile_active(selected, profile, design_text=design_text)
-    ]
+        state = nfm.resolve_work_profiles(work, ROOT)
+    except nfm.ManifestError as error:
+        raise BeatDraftError(f"フォーマット定義が読めない: {error}") from error
+    return state.active_profiles
 
 
 def _strip_blank_label_lines(
@@ -251,33 +235,14 @@ def check_and_filter_chapter_section(
     active = _active_manifest_profiles(work) if profiles is None else profiles
     if not active:
         return chapter_section
-    blocking: list[str] = []
+    blocking = list(nfm.blocking_chapter_labels(chapter_section, active))
     extra_specs: list[tuple[str, str, dict[str, tuple[str, ...]]]] = []
     for profile in active:
-        for label in profile.chapter_fields:
-            state = nfm.field_state(chapter_section, label, filler=profile.filler, aliases=profile.aliases)
-            if state in (nfm.STATE_BLANK, nfm.STATE_MISSING):
-                if label not in blocking:
-                    blocking.append(label)
         for label in profile.chapter_extra_fields:
             extra_specs.append((label, profile.filler, profile.aliases))
     if blocking:
-        has_blank = any(
-            nfm.field_state(chapter_section, label, filler=p.filler, aliases=p.aliases) == nfm.STATE_BLANK
-            for p in active
-            for label in p.chapter_fields
-            if label in blocking
-        )
-        has_missing = any(
-            nfm.field_state(chapter_section, label, filler=p.filler, aliases=p.aliases) == nfm.STATE_MISSING
-            for p in active
-            for label in p.chapter_fields
-            if label in blocking
-        )
-        kind = "未記入または欠落の欄" if (has_blank and has_missing) else ("欠落の欄" if has_missing else "未記入の欄")
-        raise BeatDraftError(
-            f"第{chapter}章に{kind}があるため執筆を始められない: " + "・".join(blocking)
-        )
+        message = nfm.blocking_chapter_message(chapter, chapter_section, active)
+        raise BeatDraftError(message or f"第{chapter}章に欠落の欄があるため執筆を始められない")
     return _strip_blank_label_lines(chapter_section, extra_specs)
 
 
@@ -288,8 +253,7 @@ def build_materials(work: Path, scene_id: str, forbidden: list[str], leaves: lis
     if not character_md:
         raise BeatDraftError(f"character.md が無い: {work}")
     heading, chapter_section = chapter_heading(design, chapter)
-    if chapter_section:
-        chapter_section = check_and_filter_chapter_section(work, chapter, chapter_section)
+    chapter_section = check_and_filter_chapter_section(work, chapter, chapter_section)
     design_parts = [s for s in (section(design, re.escape(h), 2) for h in DESIGN_SECTIONS) if s]
     if chapter_section:
         design_parts.append(chapter_section)
@@ -859,6 +823,12 @@ def main(argv: list[str] | None = None) -> int:
         pass
     parser = argparse.ArgumentParser(description="低コンテキストの書き手で、Beat ごとに続きを書かせ、候補から選んで作業稿を組む")
     sub = parser.add_subparsers(dest="command", required=True)
+    check = sub.add_parser(
+        "check-fields",
+        help="章欄ガードだけを走らせる（run は不要。通常執筆の起草前確認）",
+    )
+    check.add_argument("work", type=Path, help="作品フォルダ（novels/<作品>）")
+    check.add_argument("--scene-id", required=True)
     for name, text in (("plan", "書き手を呼ばずに、資料の量と Beat ごとの外見の渡し方を示す"),
                        ("run", "候補を書かせ、選び、run の beat_draft/draft.md を組み立てる")):
         p = sub.add_parser(name, help=text)
@@ -881,6 +851,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[ERROR] 作品フォルダが無い: {args.work}", file=sys.stderr)
         return 2
     try:
+        if args.command == "check-fields":
+            chapter = chapter_number(args.scene_id)
+            _, guard_block = chapter_heading(
+                _read(work / "design_specification.md"), chapter
+            )
+            check_and_filter_chapter_section(work, chapter, guard_block)
+            print(f"第{chapter}章の章欄ガード: OK")
+            return 0
         if args.command == "plan":
             print(plan(work, args.scene_id, args.run_id, args.leaf))
             return 0

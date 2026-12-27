@@ -34,10 +34,7 @@ import novel_work_migrate as nwm  # noqa: E402
 STATUS_DONE = ("執筆済み", "執筆済", "清書済", "清書中", "初稿", "完了")
 STATUS_NOT_DONE_FIRST = ("未完了", "待ち", "未初稿", "初稿前")
 LEFTOVER_PHRASES = ("人間中心、若妖精少数", "若妖精少数")
-CURRENTIZE_DECLINE = re.compile(
-    r"^\s*[-*]?\s*\*{0,2}現行化\*{0,2}\s*[:：]\s*契約見送り（[^）]+）\s*$",
-    re.M,
-)
+CURRENTIZE_DECLINE = nfm.CURRENTIZE_DECLINE
 SHOWING_HEAD = re.compile(r"^#{2,3}\s*.*見せ方軸", re.M)
 MIX_HEAD = re.compile(r"^#{2,3}\s*.*表現ミックス", re.M)
 PROPOSAL_TARGET = re.compile(r"ターゲット層")
@@ -49,7 +46,6 @@ CHAPTER_STATUS_ROW = re.compile(
     re.I | re.M,
 )
 CHAPTER_OUTLINE = re.compile(r"章構成")
-CHAPTER_HEAD = re.compile(r"^#{2,3}\s*第(\d+)章")
 VOLUME_HINT = re.compile(r"分量目安")
 STATE_HINT = re.compile(r"状態変化")
 _RE_HEADING = re.compile(r"^(#{1,6})\s")
@@ -452,48 +448,7 @@ def _proposal_findings(read: FileRead) -> list[Finding]:
     return findings
 
 
-def _flush_chapter(
-    number: int,
-    buf: list[str],
-    blocks: dict[int, str],
-    duplicates: list[int],
-) -> None:
-    text = "\n".join(buf)
-    if number in blocks:
-        duplicates.append(number)
-        blocks[number] = blocks[number] + "\n" + text
-    else:
-        blocks[number] = text
-
-
-def parse_chapter_blocks(design_text: str) -> tuple[dict[int, str], list[int]]:
-    """章見出しごとの本文。同じ第N章が複数あれば結合し、重複番号を返す。"""
-    lines = design_text.splitlines()
-    blocks: dict[int, str] = {}
-    duplicates: list[int] = []
-    current: int | None = None
-    buf: list[str] = []
-    current_level = 0
-    for line in lines:
-        heading = _RE_HEADING.match(line)
-        match = CHAPTER_HEAD.match(line)
-        if match:
-            if current is not None:
-                _flush_chapter(current, buf, blocks, duplicates)
-            current = int(match.group(1))
-            current_level = len(heading.group(1)) if heading else 3
-            buf = [line]
-            continue
-        if current is not None and heading and len(heading.group(1)) <= current_level:
-            _flush_chapter(current, buf, blocks, duplicates)
-            current = None
-            buf = []
-            continue
-        if current is not None:
-            buf.append(line)
-    if current is not None:
-        _flush_chapter(current, buf, blocks, duplicates)
-    return blocks, duplicates
+parse_chapter_blocks = nfm.parse_chapter_blocks
 
 
 def _design_common_findings(design: FileRead, config: FileRead) -> list[Finding]:
@@ -625,18 +580,24 @@ def _profile_audit(
         "schema_version": manifest.schema_version,
     }
     design_text = design.text if design.state == "ok" and design.text else ""
-    if not selected and not design_text:
+    config_text = config.text if config.state == "ok" and config.text else ""
+    if not selected and not design_text and not config_text:
         return [], report
     findings: list[Finding] = []
     blocks, _dups = parse_chapter_blocks(design.text) if design.state == "ok" and design.text else ({}, [])
     for profile in manifest.profiles:
-        if not nfm.profile_active(selected, profile, design_text=design_text):
+        kind = nfm.profile_activation_kind(
+            selected, profile, design_text=design_text, config_text=config_text
+        )
+        if not kind:
             continue
         report["active_profiles"].append(profile.id)
         note = _source_note(profile.source)
-        matched_selected = nfm.profile_active(selected, profile)
-        if matched_selected:
+        if kind == "selected":
             reason_prefix = f"selected に {_match_note(profile)} があるのに、"
+        elif kind == "config_genre":
+            genres = " / ".join(profile.config_genre_any) or profile.id
+            reason_prefix = f"config.md のジャンルが {genres} なのに、"
         else:
             hit_fields = " / ".join(profile.design_chapter_fields_any)
             reason_prefix = f"設計書に {hit_fields} の行があるのに、"

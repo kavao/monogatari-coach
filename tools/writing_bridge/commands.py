@@ -211,6 +211,49 @@ def _fixed_dialogue_warning(root: Path, scene_id: str) -> str:
             "未作成の場面に含まれる場合を除き、割り当てを確認してください。")
 
 
+_CHAPTER_FIELD_KINDS = frozenset(
+    {RequestKind.NEW, RequestKind.APPEND, RequestKind.LOCAL_EXPAND}
+)
+_SCENE_CHAPTER_RE = re.compile(r"^ch(\d+)")
+
+
+def _guard_chapter_fields(
+    root: Path,
+    scene_id: str,
+    request_kind: RequestKind,
+    repo_root: Path,
+) -> None:
+    """本線の執筆（new / append / local_expand）で、必須の章欄が無ければ prepare を止める。"""
+    if request_kind not in _CHAPTER_FIELD_KINDS:
+        return
+    match = _SCENE_CHAPTER_RE.match(scene_id)
+    if match is None:
+        return
+    chapter = int(match.group(1))
+    import format_manifest as nfm
+
+    try:
+        state = nfm.resolve_work_profiles(root, repo_root)
+    except nfm.ManifestError as error:
+        raise BridgeError(
+            "FORMAT_MANIFEST_INVALID",
+            f"フォーマット定義が読めない: {error}",
+            refs={"path": nfm.MANIFEST_NAME},
+        ) from error
+    if state.declined or not state.active:
+        return
+    design_path = root / "design_specification.md"
+    design_text = design_path.read_text(encoding="utf-8-sig") if design_path.is_file() else ""
+    blocks, _dups = nfm.parse_chapter_blocks(design_text) if design_text else ({}, [])
+    message = nfm.blocking_chapter_message(chapter, blocks.get(chapter, ""), state.active_profiles)
+    if message:
+        raise BridgeError(
+            "CHAPTER_FIELDS",
+            message,
+            refs={"path": "design_specification.md", "chapter": chapter},
+        )
+
+
 def prepare(
     work_root: Path,
     *,
@@ -278,6 +321,7 @@ def _prepare_locked(
         raise BridgeError("CONFIG_ERROR", str(error), refs={"path": "config.md"}) from error
     if flags.metron is InspectionFlag.OFF and flags.chronos is InspectionFlag.OFF:
         return 0, "skipped: METRON and CHRONOS are OFF; no run created"
+    _guard_chapter_fields(root, scene_id, request_kind, repo_root)
     rel_text = work_rel_path(text_path, field="target.text_path")
     text_file = resolve_work_path(root, rel_text, field="target.text_path")
     text_exists = text_file.is_file()

@@ -1749,3 +1749,153 @@ def test_prepare_without_marked_usage_does_not_inject(
     md = (run / "context.md").read_text(encoding="utf-8")
     assert context.craft_notes == []
     assert "技法の使い方:" not in md
+
+
+def test_prepare_stops_when_config_genre_lacks_chapter_fields(tmp_path: Path) -> None:
+    work = tmp_path / "177_test"
+    (work / "_novel_text").mkdir(parents=True)
+    (work / "config.md").write_text(
+        "## 基本情報\n\n| 項目 | 内容 |\n|------|------|\n"
+        "| METRON | ON |\n| CHRONOS | OFF |\n| ジャンル | body_therapy |\n",
+        encoding="utf-8",
+    )
+    (work / "design_specification.md").write_text(
+        "### 第1章 はじまり\n**手当て**: 肩から背\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(BridgeError) as caught:
+        prepare(
+            work,
+            scene_id="ch01-001",
+            text_path="_novel_text/novel_text01.md",
+            request_kind=RequestKind.NEW,
+            model_id="local-writer",
+            selector=None,
+            links_path=None,
+            repo_root=ROOT,
+        )
+    assert caught.value.code == "CHAPTER_FIELDS"
+    assert "深度" in str(caught.value)
+    assert not (work / "_work" / "writing").exists()
+
+
+def test_prepare_refine_skips_chapter_field_guard(tmp_path: Path) -> None:
+    work = _copy_ok(tmp_path)
+    config = (work / "config.md").read_text(encoding="utf-8")
+    if "| ジャンル |" not in config:
+        config = config.replace(
+            "| AUDIT_LOG | OFF |",
+            "| AUDIT_LOG | OFF |\n| ジャンル | body_therapy |",
+        )
+        (work / "config.md").write_text(config, encoding="utf-8")
+    code, message = prepare(
+        work,
+        scene_id="ch01-001",
+        text_path="_novel_text/novel_text01.md",
+        request_kind=RequestKind.REFINE,
+        model_id="local-writer",
+        selector=Selector(kind=SelectorKind.HEADING, value="第一章　駅までの道"),
+        links_path=None,
+        repo_root=ROOT,
+    )
+    assert code == 0, message
+    assert "prepared" in message
+
+
+def test_prepare_allows_filled_fields_and_declined_and_stops_on_depth_trigger(tmp_path: Path) -> None:
+    # 1. config_genre 発火で必須欄が揃っていれば通る
+    work = _copy_ok(tmp_path)
+    config = (work / "config.md").read_text(encoding="utf-8")
+    if "| ジャンル |" not in config:
+        config = config.replace(
+            "| AUDIT_LOG | OFF |",
+            "| AUDIT_LOG | OFF |\n| ジャンル | body_therapy |",
+        )
+        (work / "config.md").write_text(config, encoding="utf-8")
+    (work / "design_specification.md").write_text(
+        "### 第1章 はじまり\n**深度**: 深度Lv.1\n**越え方**: 越え方①\n",
+        encoding="utf-8",
+    )
+    code, message = prepare(
+        work,
+        scene_id="ch01-001",
+        text_path="_novel_text/novel_text01.md",
+        request_kind=RequestKind.NEW,
+        model_id="local-writer",
+        selector=Selector(kind=SelectorKind.HEADING, value="第一章　駅までの道"),
+        links_path=None,
+        repo_root=ROOT,
+        dry_run=True,
+    )
+    assert code == 0, message
+
+    # 2. design_chapter_fields_any（深度行）だけで発火し、越え方欠落で止める
+    work2 = tmp_path / "depth_only"
+    (work2 / "_novel_text").mkdir(parents=True)
+    (work2 / "config.md").write_text(
+        "## 基本情報\n\n| 項目 | 内容 |\n|------|------|\n| METRON | ON |\n| CHRONOS | OFF |\n",
+        encoding="utf-8",
+    )
+    (work2 / "design_specification.md").write_text(
+        "### 第1章 はじまり\n**深度**: 深度Lv.1\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(BridgeError) as caught:
+        prepare(
+            work2,
+            scene_id="ch01-001",
+            text_path="_novel_text/novel_text01.md",
+            request_kind=RequestKind.NEW,
+            model_id="local-writer",
+            selector=None,
+            links_path=None,
+            repo_root=ROOT,
+        )
+    assert caught.value.code == "CHAPTER_FIELDS"
+    assert "越え方" in str(caught.value)
+
+    # 3. 契約見送りならスキップして進む
+    (work2 / "_meta.md").write_text("- **現行化**: 契約見送り（2026-12-27）\n", encoding="utf-8")
+    (work2 / "_work" / "metron" / "ch01-001").mkdir(parents=True)
+    (work2 / "_work" / "metron" / "ch01-001" / "beats.yaml").write_text(
+        "schema: 1\nscene_id: ch01-001\nbeats:\n  - id: b1\n    type: action\n    intent: 動く\n    chars_hint: 100\n",
+        encoding="utf-8",
+    )
+    try:
+        prepare(
+            work2,
+            scene_id="ch01-001",
+            text_path="_novel_text/novel_text01.md",
+            request_kind=RequestKind.NEW,
+            model_id="local-writer",
+            selector=None,
+            links_path=None,
+            repo_root=ROOT,
+            dry_run=True,
+        )
+    except BridgeError as error:
+        assert error.code != "CHAPTER_FIELDS"
+
+
+def test_prepare_raises_on_invalid_format_manifest(tmp_path: Path) -> None:
+    fake_repo = tmp_path / "repo"
+    (fake_repo / "_how_to").mkdir(parents=True)
+    (fake_repo / "_how_to" / "format_manifest.yaml").write_text("schema_version: 99\n", encoding="utf-8")
+    work = tmp_path / "work"
+    (work / "_novel_text").mkdir(parents=True)
+    (work / "config.md").write_text(
+        "## 基本情報\n\n| 項目 | 内容 |\n|------|------|\n| METRON | ON |\n| CHRONOS | OFF |\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(BridgeError) as caught:
+        prepare(
+            work,
+            scene_id="ch01-001",
+            text_path="_novel_text/novel_text01.md",
+            request_kind=RequestKind.NEW,
+            model_id="local-writer",
+            selector=None,
+            links_path=None,
+            repo_root=fake_repo,
+        )
+    assert caught.value.code == "FORMAT_MANIFEST_INVALID"

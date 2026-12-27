@@ -32,7 +32,7 @@ import story_reflection_op as sro  # noqa: E402
 
 BACKUP_DIR_NAME = "_novel_text_backup"
 _BOM = b"\xef\xbb\xbf"
-_CHAPTER_HEAD_RE = re.compile(r"^(#{2,3}\s*第(\d+)章.*)$")
+
 _FIELD_LINE_RE = re.compile(r"^[^\S\r\n]*[-*]?[^\S\r\n]*\*{0,2}[^*:\n：]+?\*{0,2}[^\S\r\n]*[:：]")
 _TABLE_ROW_RE = re.compile(r"^[^\S\r\n]*\|")
 _BACKUP_VER_RE = re.compile(r"_v(\d+)\.md$")
@@ -161,26 +161,6 @@ def _insert_config_rows(text: str, missing_rows: list[str], filler: str) -> tupl
     return "".join(lines[:insert_at] + new_lines + lines[insert_at:]), list(missing_rows)
 
 
-def _chapter_spans(lines: list[str]) -> list[tuple[int, int, int]]:
-    """(chapter_num, heading_idx, end_idx) の一覧。"""
-    heads: list[tuple[int, int, int]] = []
-    for i, line in enumerate(lines):
-        match = _CHAPTER_HEAD_RE.match(line.rstrip("\r\n"))
-        if match:
-            level = len(match.group(1)) - len(match.group(1).lstrip("#"))
-            heads.append((int(match.group(2)), i, level))
-    spans: list[tuple[int, int, int]] = []
-    for num, start, level in heads:
-        end = len(lines)
-        for j in range(start + 1, len(lines)):
-            hm = re.match(r"^(#{1,6})\s", lines[j])
-            if hm and len(hm.group(1)) <= level:
-                end = j
-                break
-        spans.append((num, start, end))
-    return spans
-
-
 def _default_insertion_index(lines: list[str], start: int, end: int) -> int:
     """章見出し直後のメタ欄ブロックの末尾（ただし **状態** / **分量目安** / **確定** より前）。"""
     cursor = start + 1
@@ -288,7 +268,7 @@ def plan_design_changes(
     """設計書の各章に欠けている空枠だけを、マニフェスト順・2段階で挿入する。"""
     eol = _dominant_eol(design_text)
     lines = design_text.splitlines(keepends=True)
-    spans = _chapter_spans(lines)
+    spans = nfm.chapter_spans(lines)
     merged_bodies: dict[int, str] = {}
     for num, start, end in spans:
         merged_bodies[num] = merged_bodies.get(num, "") + "".join(lines[start:end])
@@ -401,8 +381,8 @@ def sync_work(
     catalog_root: Path | None = None,
 ) -> dict[str, Any]:
     work = work.resolve()
-    manifest = nfm.load_repo_manifest(catalog_root or nfm.repo_root())
-    if manifest is None:
+    state = nfm.resolve_work_profiles(work, catalog_root or nfm.repo_root())
+    if state.manifest is None:
         return {
             "work": str(work.as_posix()),
             "applied": False,
@@ -412,8 +392,7 @@ def sync_work(
             "diffs": {},
             "backups": [],
         }
-    meta_read = nma.read_file(work / "_meta.md")
-    if meta_read.state == "ok" and meta_read.text is not None and nma.CURRENTIZE_DECLINE.search(meta_read.text):
+    if state.declined:
         return {
             "work": str(work.as_posix()),
             "applied": False,
@@ -423,10 +402,8 @@ def sync_work(
             "diffs": {},
             "backups": [],
         }
-    selected = nma.selected_relative_ids(meta_read)
-    design_read = nma.read_file(work / "design_specification.md")
-    design_text = design_read.text if design_read.state == "ok" and design_read.text else ""
-    active = [p for p in manifest.profiles if nfm.profile_active(selected, p, design_text=design_text)]
+    manifest = state.manifest
+    active = state.active_profiles
     if not active:
         return {
             "work": str(work.as_posix()),

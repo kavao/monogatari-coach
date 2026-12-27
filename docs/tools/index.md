@@ -772,7 +772,7 @@ uv run python tools/novel_work_format.py novels/NNN_作品名 --apply
 
 古い基本設計を今の形へ揃える前に、欠けと要確認を読み取り専用で一覧します。Gate A（`novel_project_check`）の合否には使いません。作品ファイルは変わりません。
 
-全作共通の欄（6ファイル、`CHAPTER_STATUS`、あらすじ、分量目安、状態変化、契約）に加え、画像用の `_meta.yaml` の有無を不足にします。無いときは `novel_scaffold.py --meta-only` で足せます。METRON の ON/OFF とは別です。`config.md` の検査レイヤ行（METRON / CHRONOS / AUDIT_LOG）が無ければ要確認にします。行なしは暗黙で OFF / OFF / ON です。書くかは確認のあとです。新規作成の既定 ON は当てません。`_meta.md` で選んだジャンル葉があるときだけ、その葉の任意欄（例: 治療深度）を要確認にします。選んでいない作品には出しません。
+全作共通の欄（6ファイル、`CHAPTER_STATUS`、あらすじ、分量目安、状態変化、契約）に加え、画像用の `_meta.yaml` の有無を不足にします。無いときは `novel_scaffold.py --meta-only` で足せます。METRON の ON/OFF とは別です。`config.md` の検査レイヤ行（METRON / CHRONOS / AUDIT_LOG）が無ければ要確認にします。行なしは暗黙で OFF / OFF / ON です。書くかは確認のあとです。新規作成の既定 ON は当てません。プロファイル任意欄（例: 治療深度・越え方）は、`_meta.md` で選んだ葉、設計書の深度行、`config.md` のジャンルのいずれかで発火したときだけ要確認にします。発火していない作品には出しません。執筆の本線（`prepare` の new など）では同じ発火で必須の章欄が無ければ止まります。Gate A の必須ファイル確認には混ぜません。
 
 ```bash
 # 確認（読み取り専用）— 不足・要確認・情報を表示する
@@ -1490,6 +1490,13 @@ flowchart LR
 ```
 
 #### コマンド
+
+通常執筆の起草前に、必須の章欄（未記入と欄なし）だけを確かめます。run は不要です。終了コード 0 以外なら本文を書きません。
+
+```powershell
+# 第1章の必須章欄だけを確認する（書き手は呼ばない）
+uv run python tools/novel_beat_draft.py check-fields novels/NNN_作品名 --scene-id ch01-001
+```
 
 まず、書き手を呼ばずに、資料の量と Beat ごとの外見の渡し方を確認します。
 

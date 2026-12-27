@@ -85,7 +85,7 @@ python tools/novel_project_check.py novels/NNN_作品タイトル --no-character
 
 プロファイル任意欄の定義は `_how_to/format_manifest.yaml`（無ければ `_how_to.example/format_manifest.yaml`）に置き、ツール側に作業固有の欄名を持たない。どちらも無いときは情報 `format_manifest_missing`（「定義がないため未検査」）。欄は **欄なし / 未記入 / 記入済み** の3状態で出す。空枠を入れただけの未記入は `*_blank` として要確認に残る。`bound_at`（葉を選んだ日）とマニフェストの `updated_at` は新旧判定に使わない。
 
-欠けている欄の空枠だけを差し込むときは `uv run python tools/novel_format_sync.py novels/<作品>`（既定は差分表示のみ）。承認後の書込みは `--apply` を付けたときだけ行い、`_novel_text_backup/` へ退避する。ストーリー反映の lock または未完了（`prepared` / `replaced` / `verified`）があるあいだは `--apply` を拒否する。深度など `chapter_fields` が未決の章には `chapter_extra_fields` を入れない（2段階）。`tools/novel_beat_draft.py` は `chapter_fields` の未記入（空値・filler）で執筆前に止め、推奨欄（`chapter_extra_fields`）の未記入行は除いて渡す。
+欠けている欄の空枠だけを差し込むときは `uv run python tools/novel_format_sync.py novels/<作品>`（既定は差分表示のみ）。承認後の書込みは `--apply` を付けたときだけ行い、`_novel_text_backup/` へ退避する。ストーリー反映の lock または未完了（`prepared` / `replaced` / `verified`）があるあいだは `--apply` を拒否する。深度など `chapter_fields` が未決の章には `chapter_extra_fields` を入れない（2段階）。章欄ガードは `chapter_fields` の未記入（空値・filler）と欄なしで執筆前に止める（`writing_bridge` の `prepare` の new/append/local_expand と `novel_beat_draft.py`。通常執筆は `check-fields`）。推奨欄（`chapter_extra_fields`）の未記入行は除いて渡す。
 
 0. 作業の前に `uv run python tools/novel_work_migrate.py novels/<作品> --advise edit` に従う。機械の記録は `novel_work_migrate.py --dry-run`、`_meta.md` の形は `novel_meta_check.py migrate --dry-run`。承認後に移す。手で `_meta.md` を一から書かない。
 1. 作業を分ける。番号が重複していれば先に `novel-code-allocate`。枝が要るなら `novel-revision-branch`（dry-run で止まり、Gate B は再実施しない）。比較用の枝にだけ契約を入れると、元との比較条件が変わる。確認時にその旨を伝える。
@@ -109,7 +109,7 @@ python tools/novel_project_check.py novels/NNN_作品タイトル --no-character
 | selected の葉 | 任意欄（要確認） | 根拠 |
 |---|---|---|
 | `genre/human_drama.md` | 機械で拾える欄名は無い | `_how_to.example/genre/human_drama.md` の作品資料表 |
-| `genre/body_therapy.md`（作業用。標準側に無い） | マニフェスト（`format_manifest.yaml`）の `body_therapy` で定義。`selected` に `genre/body_therapy.md` または `episode/mature/epsode_mature_progression.md` があるときだけ要確認（`profile_config` / `profile_chapter` / `profile_chapter_extra` と各 `*_blank`）。`config.md` は表の行名だけで判定。深度が欄なし／未記入の章、または数値がすべて0の章では推奨欄を見ない | 選ばれているときだけ。公式ルールへ昇格しない |
+| `genre/body_therapy.md`（作業用。標準側に無い） | マニフェスト（`format_manifest.yaml`）の `body_therapy` で定義。発火は selected の `genre/body_therapy.md` または `episode/mature/epsode_mature_progression.md`、設計の深度行、`config.md` の `## 基本情報` 表のジャンル英語ID（`body_therapy`）のいずれか。`現行化: 契約見送り` がある作品は診断・執筆ガードともスキップ。要確認は `profile_config` / `profile_chapter` / `profile_chapter_extra` と各 `*_blank`。`config.md` の治療深度・妊娠は表の行名だけで判定。深度が欄なし／未記入の章、または数値がすべて0の章では推奨欄を見ない | 発火したときだけ。Gate A には混ぜない |
 | `genre/romcom.md` / `genre/akuyaku_reijo.md` ほか | 未対応（指摘なしは「欠けがない」ではない） | 欄名検査は足していない |
 
 スケジュールに本文がある章を「未執筆」「未着手」のまま残さない。`novel_project_check.py --check-story-sync` が WARNING にする。診断の id は `tools/novel_migration_audit.py`。
