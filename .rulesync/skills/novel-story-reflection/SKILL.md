@@ -28,6 +28,8 @@ journal / lock / 設計書 / `_meta.md` の原子更新は手編集しない。`
 
 書く前に `uv run python tools/novel_work_migrate.py novels/<作品> --advise edit` を見る。`_meta.md` に「執筆フェーズ・ステータス」の節が無ければ `uv run python tools/novel_meta_check.py ensure-section novels/<作品> phase-status` で足してから intended_meta を作る（手で節を書き足さない）。移行の勧めは本文の作業の側で一度だけ行い、ストーリー反映で重ねて勧めない。
 
+人物表に pair_section の任意節があれば、対象場面の各組について、本文で初めて確定した発現・自覚と現在行を比較する。一時的な態度から主型や向きを変更しない。発生章の出来事は既存の確定同期で一度だけ扱う。人物表の変更は3.3に従い、承認済みの範囲だけ該当行を置き換え、対称を導出し直し、人物検査を通す。履歴行を増やさない。未承認の変化は根拠・現行値・候補を全組まとめて一度だけ相談する。
+
 改稿後、章別の検討欄を使う作品では uv run python tools/novel_work_format.py novels/NNN_作品名 --json の chapter_review を確認する。変更場面の本文を設計・人物タグ・挿絵計画・ページ YAML と照合し、要更新の箇所を報告する。更新日時だけで整合を判定せず、画像を自動再生成しない。反復候補は章をまたいで自動判定し、説明がつくものや既回答は再確認しない。作者判断が残る場合だけ全章分を一度にまとめて聞く。
 
 ### 1. 定量情報の更新（_meta.md）

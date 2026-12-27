@@ -262,6 +262,13 @@ def build_materials(work: Path, scene_id: str, forbidden: list[str], leaves: lis
         raise BeatDraftError(f"character.md が無い: {work}")
     heading, chapter_section = chapter_heading(design, chapter)
     chapter_section = check_and_filter_chapter_section(work, chapter, chapter_section)
+    if re.search(r"(?m)^\s*[-*]\s*[^×\n]+×[^×\n]+[:：]", character_md):
+        from character_pairs import chapter_context
+        from novel_character_md_check import resolve_checklist
+
+        config, _ = resolve_checklist(ROOT, work)
+        if pairs := config.get("pair_section"):
+            character_md = chapter_context(character_md, chapter_section, pairs["heading"])
     design_parts = [s for s in (section(design, re.escape(h), 2) for h in DESIGN_SECTIONS) if s]
     if chapter_section:
         design_parts.append(chapter_section)
