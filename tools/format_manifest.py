@@ -61,6 +61,7 @@ class FormatProfile:
     skip_extra_field: str
     skip_extra_when: str
     filler: str
+    design_chapter_fields_any: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -126,7 +127,11 @@ def _load_profile(raw: Any) -> FormatProfile:
     selected_any = _as_str_tuple(match.get("selected_any"), key=f"{ident}.match.selected_any")
     if not selected_any:
         raise ManifestError(f"{ident}: match.selected_any が空")
-    extra_match = set(match) - {"selected_any"}
+    design_chapter_fields_any = _as_str_tuple(
+        match.get("design_chapter_fields_any"),
+        key=f"{ident}.match.design_chapter_fields_any",
+    )
+    extra_match = set(match) - {"selected_any", "design_chapter_fields_any"}
     if extra_match:
         raise ManifestError(f"{ident}: match の未知のキー: " + ", ".join(sorted(extra_match)))
     skip_when = raw.get("skip_when") or {}
@@ -163,6 +168,7 @@ def _load_profile(raw: Any) -> FormatProfile:
         skip_extra_field=skip_field,
         skip_extra_when=skip_extra,
         filler=filler.strip(),
+        design_chapter_fields_any=design_chapter_fields_any,
     )
 
 
@@ -214,12 +220,21 @@ def _norm_id(value: str) -> str:
     return value.replace("\\", "/").lower()
 
 
-def profile_active(selected: list[str], profile: FormatProfile) -> bool:
+def profile_active(
+    selected: list[str],
+    profile: FormatProfile,
+    *,
+    design_text: str = "",
+) -> bool:
     have = {_norm_id(item) for item in selected}
     for want in profile.selected_any:
         key = _norm_id(want)
         if key in have or any(item.endswith("/" + key) for item in have):
             return True
+    if design_text and profile.design_chapter_fields_any:
+        for label in profile.design_chapter_fields_any:
+            if find_label_match(design_text, label, aliases=profile.aliases) is not None:
+                return True
     return False
 
 

@@ -202,7 +202,12 @@ def _active_manifest_profiles(work: Path) -> list[nfm.FormatProfile]:
 
     contract = nhc.check_meta(_read(meta_path), ROOT)
     selected = [leaf.relative_id.replace("\\", "/") for leaf in contract.selected if leaf.relative_id]
-    return [profile for profile in manifest.profiles if nfm.profile_active(selected, profile)]
+    design_text = _read(work / "design_specification.md")
+    return [
+        profile
+        for profile in manifest.profiles
+        if nfm.profile_active(selected, profile, design_text=design_text)
+    ]
 
 
 def _strip_blank_label_lines(
@@ -240,7 +245,7 @@ def check_and_filter_chapter_section(
 ) -> str:
     """マニフェストの章欄だけを field_state で検査する。
 
-    - `chapter_fields` が未記入（空値・filler）なら BeatDraftError で止める。
+    - `chapter_fields` が未記入（空値・filler）または欄なし（missing）なら BeatDraftError で止める。
     - `chapter_extra_fields` が未記入なら、その行を除いて返す（止めない）。
     """
     active = _active_manifest_profiles(work) if profiles is None else profiles
@@ -250,14 +255,28 @@ def check_and_filter_chapter_section(
     extra_specs: list[tuple[str, str, dict[str, tuple[str, ...]]]] = []
     for profile in active:
         for label in profile.chapter_fields:
-            if nfm.field_state(chapter_section, label, filler=profile.filler, aliases=profile.aliases) == nfm.STATE_BLANK:
+            state = nfm.field_state(chapter_section, label, filler=profile.filler, aliases=profile.aliases)
+            if state in (nfm.STATE_BLANK, nfm.STATE_MISSING):
                 if label not in blocking:
                     blocking.append(label)
         for label in profile.chapter_extra_fields:
             extra_specs.append((label, profile.filler, profile.aliases))
     if blocking:
+        has_blank = any(
+            nfm.field_state(chapter_section, label, filler=p.filler, aliases=p.aliases) == nfm.STATE_BLANK
+            for p in active
+            for label in p.chapter_fields
+            if label in blocking
+        )
+        has_missing = any(
+            nfm.field_state(chapter_section, label, filler=p.filler, aliases=p.aliases) == nfm.STATE_MISSING
+            for p in active
+            for label in p.chapter_fields
+            if label in blocking
+        )
+        kind = "未記入または欠落の欄" if (has_blank and has_missing) else ("欠落の欄" if has_missing else "未記入の欄")
         raise BeatDraftError(
-            f"第{chapter}章に未記入の欄があるため執筆を始められない: " + "・".join(blocking)
+            f"第{chapter}章に{kind}があるため執筆を始められない: " + "・".join(blocking)
         )
     return _strip_blank_label_lines(chapter_section, extra_specs)
 

@@ -60,13 +60,13 @@ Illustration Tag Mode（YAML IR 作成）は **Step 2** である。開始前に
 挿絵バッチは漫画バッチとは別に、`.env` の挿絵専用変数を参照する。
 
 ```dotenv
-MONOCRI_ILLUSTRATION_PROVIDER_DEFAULT=grok_pro
-MONOCRI_ILLUSTRATION_MODEL_DEFAULT=
+MONOCRI_ILLUSTRATION_PROVIDER_DEFAULT=novelai
+MONOCRI_ILLUSTRATION_MODEL_DEFAULT=v5
 MONOCRI_ILLUSTRATION_ASPECT_RATIO_DEFAULT=book_cover
 MONOCRI_ILLUSTRATION_RESOLUTION_DEFAULT=2k
 ```
 
-優先順位は CLI `--provider` / `--model` / `--aspect-ratio` / `--resolution` > `.env` の `MONOCRI_ILLUSTRATION_*` > ツール既定。`MONOCRI_ILLUSTRATION_MODEL_DEFAULT` が空なら provider 側の `default_model` を使う。
+優先順位は CLI `--provider` / `--model` / `--aspect-ratio` / `--resolution` > `.env` の `MONOCRI_ILLUSTRATION_*` > ツール既定。`MONOCRI_ILLUSTRATION_MODEL_DEFAULT` が空なら provider 側の `default_model` を使う。挿絵の標準は NovelAI 5（`novelai` / `v5` = `nai-diffusion-5-full`）。
 
 ## provider別 prompt formatter
 
@@ -77,7 +77,7 @@ MONOCRI_ILLUSTRATION_RESOLUTION_DEFAULT=2k
 
 Grok / OpenAI 系では `negative_prompt` を API に送らず、`Do not include:` へ統合する。比較実験時は CLI `--prompt-formatter` で上書きできる。
 
-挿絵バッチの既定 `grok_pro` の model は `grok-imagine-image-2.0`。quality slug は `--model quality`（2026-11-02 退役予定）。品質を固定するときは `--grok-image-quality`。画像生成手順はスキル **image-provider**。
+挿絵バッチの既定 provider は `novelai`、既定 model は NovelAI 5（`v5` / `nai-diffusion-5-full`）。Grok を使うときは `--provider grok_pro` を明示する。画像生成手順はスキル **image-provider**。
 
 ## チャットの最小トリガー
 

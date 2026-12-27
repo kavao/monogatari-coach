@@ -30,9 +30,9 @@ Image Provider は、Forge WebUI / NovelAI / Grok / OpenAI / OpenRouter など�
 | provider | モデル | 主な用途 |
 |----------|--------|---------|
 | `forge` | UI で読み込んだ Checkpoint（SDXL / Flux） | ローカルコマ生成 |
-| `novelai` | 描画時は NovelAI 5（既定 `nai-diffusion-5-full` / alias `v5`・`novelai5`）。Curated は `v5-curated`。Vibe は `v4-5-full` | コマ生成（クラウド） |
+| `novelai` | 描画時は NovelAI 5（既定 `nai-diffusion-5-full` / alias `v5`・`novelai5`）。Curated は `v5-curated`。Vibe は `v4-5-full` | コマ生成（クラウド）・挿絵・表紙 |
 | `grok` | `grok-imagine-image-2.0` | キャラタグ一括・単体画像・背景資料生成（background-concepts） |
-| `grok_pro` | `grok-imagine-image-2.0` | 漫画ページ生成（step1-pages / step2-pages）・表紙/挿絵。1.0 は `--model standard`、quality slug は `--model quality` |
+| `grok_pro` | `grok-imagine-image-2.0` | 漫画ページ生成（step1-pages / step2-pages）。挿絵は明示したときだけ。1.0 は `--model standard`、quality slug は `--model quality` |
 | `openai` | `gpt-image-2`（旧 `gpt-image-1.5` も明示指定可） | ページ生成の代替 |
 | `openrouter` | `google/gemini-2.5-flash-image` など | OpenRouter 経由の画像生成 |
 
@@ -49,7 +49,7 @@ xAI の画像生成は `resolution: 1k / 2k` と `aspect_ratio` を受け付け�
 `--provider` を省略したとき、バッチツールは `.env` の下記変数を参照します。
 
 ```dotenv
-MONOCRI_ENV_VERSION=2026-05-16
+MONOCRI_ENV_VERSION=2026-12-27
 
 NOVELAI_ACCESS_TOKEN=
 XAI_API_KEY=
@@ -71,9 +71,9 @@ MONOCRI_MANGA_STEP2_PROVIDER_DEFAULT=grok_pro
 # 漫画背景概念生成 (--source background-concepts)
 MONOCRI_MANGA_BACKGROUND_PROVIDER_DEFAULT=grok
 
-# 挿絵・表紙生成 (image_provider_novel_illustration_batch.py)
-MONOCRI_ILLUSTRATION_PROVIDER_DEFAULT=grok_pro
-MONOCRI_ILLUSTRATION_MODEL_DEFAULT=
+# 挿絵・表紙生成 (image_provider_novel_illustration_batch.py)  ← 既定: NovelAI 5
+MONOCRI_ILLUSTRATION_PROVIDER_DEFAULT=novelai
+MONOCRI_ILLUSTRATION_MODEL_DEFAULT=v5
 MONOCRI_ILLUSTRATION_ASPECT_RATIO_DEFAULT=book_cover
 MONOCRI_ILLUSTRATION_RESOLUTION_DEFAULT=2k
 
@@ -96,7 +96,7 @@ MONOCRI_MANGA_COLOR_MODE_DEFAULT=monochrome
 
 **漫画ページの色モード**: 優先順位は CLI `--color-mode` > ページYAMLの `color_palette.mode` > `.env` の `MONOCRI_MANGA_COLOR_MODE_DEFAULT` > スキーマ既定 `monochrome`。`--color-mode` はその実行だけの上書きで、YAML を自動変更しません。`novel_prompt_ir_validate.py` は `color_palette.mode` と `manga.visual_tags` / `render_instruction` の矛盾を WARNING として出しますが、センターカラーや扉絵だけカラーなどの例外を想定し、通常運用では自動修正・通常エラー化しません。
 
-**挿絵バッチの既定値**: `image_provider_novel_illustration_batch.py` は CLI 未指定時に `MONOCRI_ILLUSTRATION_PROVIDER_DEFAULT`、`MONOCRI_ILLUSTRATION_MODEL_DEFAULT`、`MONOCRI_ILLUSTRATION_ASPECT_RATIO_DEFAULT`、`MONOCRI_ILLUSTRATION_RESOLUTION_DEFAULT` を参照します。既定は表紙・章扉を想定して `grok_pro`、`book_cover`（2:3）、`2k` です。モデル名は空なら provider の `default_model` を使います。
+**挿絵バッチの既定値**: `image_provider_novel_illustration_batch.py` は CLI 未指定時に `MONOCRI_ILLUSTRATION_PROVIDER_DEFAULT`、`MONOCRI_ILLUSTRATION_MODEL_DEFAULT`、`MONOCRI_ILLUSTRATION_ASPECT_RATIO_DEFAULT`、`MONOCRI_ILLUSTRATION_RESOLUTION_DEFAULT` を参照します。既定は NovelAI 5（`novelai` / `v5`）、`book_cover`（2:3）です。`2k` は Grok 向けで、NovelAI では使いません。モデル名は空なら provider の `default_model`（NovelAI 5）を使います。
 
 **不足確認**: `.env.example` の更新後は `python tools/env_check.py` を実行します。`MONOCRI_ENV_VERSION` の不一致、新しいキーの不足、選択中 provider に必要な API キー不足をまとめて表示します。
 

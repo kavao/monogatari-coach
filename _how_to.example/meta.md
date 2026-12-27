@@ -201,6 +201,7 @@ novelai:
 - **コマ生成 (step1-panels)**: （例: novelai）
 - **ページ生成 (step1-pages / step2-pages)**: （例: grok_pro）
 - **背景資料 (background-concepts)**: （例: grok）
+- **挿絵・表紙**: （例: novelai / NovelAI 5）
 
 ## 2.1 漫画写植（任意）
 

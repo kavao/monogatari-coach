@@ -624,16 +624,22 @@ def _profile_audit(
         "updated_at": manifest.updated_at,
         "schema_version": manifest.schema_version,
     }
-    if not selected:
+    design_text = design.text if design.state == "ok" and design.text else ""
+    if not selected and not design_text:
         return [], report
     findings: list[Finding] = []
     blocks, _dups = parse_chapter_blocks(design.text) if design.state == "ok" and design.text else ({}, [])
     for profile in manifest.profiles:
-        if not nfm.profile_active(selected, profile):
+        if not nfm.profile_active(selected, profile, design_text=design_text):
             continue
         report["active_profiles"].append(profile.id)
         note = _source_note(profile.source)
-        matched = _match_note(profile)
+        matched_selected = nfm.profile_active(selected, profile)
+        if matched_selected:
+            reason_prefix = f"selected に {_match_note(profile)} があるのに、"
+        else:
+            hit_fields = " / ".join(profile.design_chapter_fields_any)
+            reason_prefix = f"設計書に {hit_fields} の行があるのに、"
         if config.state == "ok" and config.text is not None:
             missing_config: list[str] = []
             blank_config: list[str] = []
@@ -650,7 +656,7 @@ def _profile_audit(
                         "profile_config",
                         "confirm",
                         "config.md",
-                        f"selected に {matched} があるのに、{label} の表の行が無い（{note}）",
+                        f"{reason_prefix}{label} の表の行が無い（{note}）",
                     )
                 )
             for label in blank_config:
@@ -660,7 +666,7 @@ def _profile_audit(
                         "profile_config_blank",
                         "confirm",
                         "config.md",
-                        f"selected に {matched} があるのに、{label} の表の行が未記入（{note}）",
+                        f"{reason_prefix}{label} の表の行が未記入（{note}）",
                     )
                 )
         if design.state != "ok" or design.text is None or not blocks:
@@ -683,7 +689,7 @@ def _profile_audit(
                         "profile_chapter",
                         "confirm",
                         "design_specification.md",
-                        f"selected に {matched} があるのに、{_chapter_list(missing)}に{label}が無い（{note}）",
+                        f"{reason_prefix}{_chapter_list(missing)}に{label}が無い（{note}）",
                     )
                 )
             if blank:
@@ -693,7 +699,7 @@ def _profile_audit(
                         "profile_chapter_blank",
                         "confirm",
                         "design_specification.md",
-                        f"selected に {matched} があるのに、{_chapter_list(blank)}の{label}が未記入（{note}）",
+                        f"{reason_prefix}{_chapter_list(blank)}の{label}が未記入（{note}）",
                     )
                 )
         if profile.chapter_extra_fields:
@@ -734,8 +740,7 @@ def _profile_audit(
                         "profile_chapter_extra",
                         "confirm",
                         "design_specification.md",
-                        f"selected に {matched} があるのに、"
-                        f"{'、'.join(extra_missing)}に推奨欄が無い（{note}）",
+                        f"{reason_prefix}{'、'.join(extra_missing)}に推奨欄が無い（{note}）",
                     )
                 )
             if extra_blank:
@@ -745,8 +750,7 @@ def _profile_audit(
                         "profile_chapter_extra_blank",
                         "confirm",
                         "design_specification.md",
-                        f"selected に {matched} があるのに、"
-                        f"{'、'.join(extra_blank)}の推奨欄が未記入（{note}）",
+                        f"{reason_prefix}{'、'.join(extra_blank)}の推奨欄が未記入（{note}）",
                     )
                 )
     return findings, report

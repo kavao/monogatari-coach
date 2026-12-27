@@ -386,7 +386,10 @@ def test_audit_proposal_appeal_heading_variants(tmp_path: Path, heading: str) ->
 def test_profile_human_drama_does_not_require_therapy(tmp_path: Path) -> None:
     work = _work(tmp_path)
     (work / "_meta.md").write_text(_selected_meta("genre/human_drama.md"), encoding="utf-8")
-    (work / "design_specification.md").write_text(_therapy_design(), encoding="utf-8")
+    (work / "design_specification.md").write_text(
+        "# 設計書\n\n## 章構成\n\n### 第1章 はじまり\n**分量目安**: 4000字\n**状態変化**: 関係が少し動く\n\n## 執筆スケジュール\n- 第1章：未執筆\n",
+        encoding="utf-8",
+    )
     payload = nma.audit_work(work, novels_root=work.parent)
     assert "genre/human_drama.md" in payload["selected"]
     assert not _findings(payload, "profile_config")
@@ -394,6 +397,15 @@ def test_profile_human_drama_does_not_require_therapy(tmp_path: Path) -> None:
     assert not _findings(payload, "profile_chapter_extra")
     assert not any("治療深度" in item["message"] for item in payload["findings"])
     assert not any("ZENGI" in item["message"] for item in payload["findings"])
+
+
+def test_profile_human_drama_with_depth_triggers_therapy(tmp_path: Path) -> None:
+    work = _work(tmp_path)
+    (work / "_meta.md").write_text(_selected_meta("genre/human_drama.md"), encoding="utf-8")
+    (work / "design_specification.md").write_text(_therapy_design(), encoding="utf-8")
+    payload = nma.audit_work(work, novels_root=work.parent)
+    assert "body_therapy" in payload["profile_report"]["active_profiles"]
+    assert any("設計書に 深度 の行があるのに" in item["message"] for item in _findings(payload, "profile_config"))
 
 
 def test_profile_body_therapy_optional_fields(tmp_path: Path) -> None:

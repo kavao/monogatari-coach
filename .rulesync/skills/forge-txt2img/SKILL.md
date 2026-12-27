@@ -48,7 +48,7 @@ edit CLI（単画像・`--batch`）は必ず `--dry-run` で計画とredacted pa
 | `MONOCRI_MANGA_STEP1_PAGES_PROVIDER_DEFAULT` | `image_provider_novel_manga_batch.py --source step1-pages`（精密ページ生成。既定 `grok_pro`） |
 | `MONOCRI_MANGA_STEP2_PROVIDER_DEFAULT` | `image_provider_novel_manga_batch.py --source step2-pages`（ページ生成。既定 `grok_pro`） |
 | `MONOCRI_MANGA_BACKGROUND_PROVIDER_DEFAULT` | `image_provider_novel_manga_batch.py --source background-concepts`（既定 `grok`） |
-| `MONOCRI_ILLUSTRATION_PROVIDER_DEFAULT` | `image_provider_novel_illustration_batch.py`（挿絵・表紙生成。既定 `grok_pro`） |
+| `MONOCRI_ILLUSTRATION_PROVIDER_DEFAULT` | `image_provider_novel_illustration_batch.py`（挿絵・表紙生成。既定 `novelai`。モデルは NovelAI 5） |
 | `MONOCRI_ILLUSTRATION_MODEL_DEFAULT` | `image_provider_novel_illustration_batch.py` で provider に渡すモデル名または alias。空なら provider の `default_model` |
 | `MONOCRI_ILLUSTRATION_ASPECT_RATIO_DEFAULT` | `image_provider_novel_illustration_batch.py` の既定アスペクト。表紙向け既定は `book_cover`（2:3） |
 | `MONOCRI_ILLUSTRATION_RESOLUTION_DEFAULT` | `image_provider_novel_illustration_batch.py` の既定解像度。Grok 向け既定は `2k` |
@@ -63,9 +63,9 @@ edit CLI（単画像・`--batch`）は必ず `--dry-run` で計画とredacted pa
 | provider | 使用モデル | 主な用途 |
 |----------|-----------|----------|
 | `grok` | `grok-imagine-image-2.0` | キャラタグ一括生成など単体画像 |
-| `grok_pro` | `grok-imagine-image-2.0` | 漫画ページ・表紙/挿絵。quality slug は `--model quality`（2026-11-02 退役予定） |
+| `grok_pro` | `grok-imagine-image-2.0` | 漫画ページ。挿絵は明示したときだけ。quality slug は `--model quality`（2026-11-02 退役予定） |
 
-ツール内では `_GROK_FAMILY = frozenset({"grok", "grok_pro"})` として認識し、API 呼び出しは同じ xAI エンドポイントを共有する。プロバイダ名の違いが `config/image_generation.json` の `default_model` を切り替える。`MONOCRI_GROK_MODEL_TIER_DEFAULT` は `grok` の上書き手段として残す。**漫画・挿絵の高品質生成向けは `grok_pro` を直接指定する。**
+ツール内では `_GROK_FAMILY = frozenset({"grok", "grok_pro"})` として認識し、API 呼び出しは同じ xAI エンドポイントを共有する。プロバイダ名の違いが `config/image_generation.json` の `default_model` を切り替える。`MONOCRI_GROK_MODEL_TIER_DEFAULT` は `grok` の上書き手段として残す。**漫画ページの高品質生成向けは `grok_pro` を直接指定する。** 挿絵の標準は NovelAI 5。
 
 `grok_pro` は旧 provider 名との互換名として残す。xAI の `grok-imagine-image-pro` は 2026-05-15 退役対象で quality slug へ寄せた。**quality slug 自体は 2026-11-02 に退役**し、以後は 2.0 `low` 相当へ転送される。`grok` と `grok_pro` の既定 model は `grok-imagine-image-2.0`（alias `v2` / `imagine2`）。1.0 は `--model standard`、quality slug は `--model quality`。
 

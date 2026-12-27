@@ -424,7 +424,9 @@ def sync_work(
             "backups": [],
         }
     selected = nma.selected_relative_ids(meta_read)
-    active = [p for p in manifest.profiles if nfm.profile_active(selected, p)]
+    design_read = nma.read_file(work / "design_specification.md")
+    design_text = design_read.text if design_read.state == "ok" and design_read.text else ""
+    active = [p for p in manifest.profiles if nfm.profile_active(selected, p, design_text=design_text)]
     if not active:
         return {
             "work": str(work.as_posix()),

@@ -809,6 +809,11 @@ def test_unfilled_chapter_labels_ignores_heading_and_filled() -> None:
     assert "**治療深度**: 深度Lv.3" in filtered
     assert "**確定**:" in filtered
 
+    # chapter_fields が欄そのもの無し（missing）でも止める
+    chapter_missing = "### 第1章 はじまり\n**深度**: 深度Lv.3\n**確定**:\n\n1. 太郎が動く。\n"
+    with pytest.raises(nbd.BeatDraftError, match="越え方"):
+        nbd.check_and_filter_chapter_section(Path("."), 1, chapter_missing, profiles=[profile])
+
 
 def test_build_materials_refuses_unfilled_chapter_fields(tmp_path: Path) -> None:
     work = _work(tmp_path)

@@ -193,7 +193,7 @@ def resolve_illustration_provider(root: Path, args_provider: str | None) -> str:
     env_provider = dotenv_or_env(root, ILLUSTRATION_PROVIDER_ENV)
     if env_provider:
         return validate_provider(env_provider, source=f".env {ILLUSTRATION_PROVIDER_ENV}")
-    return validate_provider("grok_pro", source="illustration default")
+    return validate_provider("novelai", source="illustration default")
 
 
 def resolve_illustration_option(

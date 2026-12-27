@@ -171,3 +171,22 @@ def test_skip_extra_without_skip_field_does_not_skip() -> None:
         filler="（未記入・要確認）",
     )
     assert not nfm.skip_extra_fields("**視点**: 太郎\n", profile)
+
+
+def test_profile_active_design_chapter_fields_any() -> None:
+    profile = nfm.FormatProfile(
+        id="body_therapy",
+        source="working",
+        selected_any=("genre/body_therapy.md",),
+        config_rows=(),
+        chapter_fields=("深度", "越え方"),
+        chapter_extra_fields=(),
+        aliases={"深度": ("治療深度",)},
+        skip_extra_field="深度",
+        skip_extra_when="depth_all_zero",
+        filler="（未記入・要確認）",
+        design_chapter_fields_any=("深度",),
+    )
+    assert not nfm.profile_active(["genre/human_drama.md"], profile, design_text="### 第1章\n**視点**: 太郎\n")
+    assert nfm.profile_active(["genre/human_drama.md"], profile, design_text="### 第1章\n**深度**: 深度Lv.1\n")
+    assert nfm.profile_active([], profile, design_text="### 第1章\n**治療深度**: 深度Lv.2\n")
