@@ -3,6 +3,8 @@
 Monogatari Coach を「どう動かすか」をユーザー視点で把握するためのページです。
 まずは **指示文（コピペ）**で進められるページを起点にしてください。
 
+毎回同じ言い回しを直している方は、[注意表現を登録して次の執筆に引き継ぐ方法](writing-watchlist.md)をご覧ください。
+
 ## どちらのワークフローが合いますか？
 
 制作を始める前に、どちらの進め方が合うかを確認してください。
@@ -19,6 +21,8 @@ Monogatari Coach を「どう動かすか」をユーザー視点で把握する
 ---
 
 - **最重要**: [指示出しベースのワークフロー](instruction-driven.md)
+- **短い指示で1章を仕上げる**: [Friendly 入口と1章の仕上げ](friendly-entry.md) — 「続きを」「仕上げて」で評価・直し・清書まで通す。いまここ表示と本線への戻り方
+- **本編を書く前に登場人物の姿を確認する**: [本編起草前の人物プレビュー](character-preview.md) — タグと任意の立ち絵で顔つきを揃え、採用した特徴を人物設定へ残す
 - **詰まったとき**: [トラブルシューティング](troubleshooting.md) — 検証エラー・生成失敗・ファイルが見つからないときの次の一手
 - **表層 UX・扱いやすさ（改善計画）**: [表層 UX 改善計画](surface-layer-ux.md) — 作品ステータス・名前付きレシピ（`workflows`）など、入口を薄くする設計
 - **チャットモード（対話型・TRPG）**: [チャットモード](chat-writing-mode.md) — ゲートを刻みながら進める対話型執筆／TRPG セッション形式でパラメータを追跡しながら小説を作る
@@ -26,13 +30,16 @@ Monogatari Coach を「どう動かすか」をユーザー視点で把握する
 - **ユーザスキル（プラグイン相当）**: [ユーザスキルと雛形の置き場](user-skills.md) — `_how_to/skills/` に手書きスキルを置くときの正本／雛形／ツールパス（例: カクヨムルビ連携）
 - **資料取り込み**: [Source Material Intake](source-material-intake.md)
 - **企画・設計**: [Planning](planning.md)
+- **改訂版の分岐**: [改訂版を分岐する](novel-revision-branch.md) — 時期が過ぎた・設定が変わった作品を、親を残して兄弟の改訂枝として切る（無印でも `051a` からでも可）／比較用に分岐して差分を見る／出来事はそのままに、同じ章を演出から再起草して書き比べる／古い基本設計を今の形に揃える
 - **プロットのアレンジ**: [転と山の当て方](plot-arrange.md) — 平板・先が読める展開を診断し、型（三幕構成など）を使う／使わないを選んで転の案を出す
 - **漢字エンブレム命名**: [漢字の当て字・既存名の改修](kanji-emblem-naming.md)
 - **ヤンキー美学**: [人物・集団・装飾を設計する](yankee-aesthetics.md)
 - **出版準備（Phase 1）**: [Publishing Package](publishing-package.md) — 本文・付属原稿・挿絵・権利・奥付を点検し、入稿入力を lockfile で凍結する
 - **表紙合成・題字（Phase 1.5）**: [表紙合成・題字ロゴ](cover-composition.md) — 題字方針（組版／logo_asset）→ `cover.yaml` → review → proof へ
 - **紙書籍 proof（Phase 2A）**: [紙書籍 proof PDF](paper-proof-export.md) — lock済み入力から縦書き本文PDF（`bunko` / `jis_b5`）を生成・検査する
-- **評価（足切り・読み進み・Editor Score・一貫性監査）**: [Reader Output](reader-output.md) — 下読み・足切り・Reader Walk・Editor Score・Consistency Audit・Synopsis の保存先・操作ツール一覧
+- [読み比べとブラインド評価](novel-blind-comparison.md) — 新作の初見、二稿の比較、機能変更の検証
+- **評価（足切り・読み進み・Editor Score・一貫性監査）**: [Reader Output](reader-output.md) — 下読み・足切り・Reader Walk・Editor Score・Consistency Audit・Synopsis の保存先・操作ツール一覧。「評価して」で動くのは First Reader だけで、ほかのモードは名前か目的を言ったときに動く（同ページ「どの言い方でどれが動くか」）
+- **章末ステータス・本文内の通知**: [章末ステータスと本文内の通知](chapter-status.md) — ゲーム的なステータスを章末に出すか（`CHAPTER_STATUS`）、天の声・ステータス窓などの通知を作品ごとに決める
 - **作品固有の用語・造語**: [作品固有の用語と用語照合](terminology-audit.md) — `world.md` の用語集の書き方、本文に紛れた造語や決まりごとの書き足しを「抑える／拾い上げる」に振り分ける照合
 - **運用の骨格**: [自己発展型ルールガバナンス](self-evolving-governance.md)
 

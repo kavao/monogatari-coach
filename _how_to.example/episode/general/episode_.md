@@ -9,7 +9,7 @@
 | C | [episode_world.md](episode_world.md) | 奴隷・職業・ギルド・冒険者／狩人 |
 | D | [episode_dialogue.md](episode_dialogue.md) | 話題生成・フード理論 |
 | D2 | [episode_hooks.md](episode_hooks.md) | **冒頭フック具体シチュエーション**（MD 正本 → sync → `episode_general.json`） |
-| E | [episode_social.md](episode_social.md) | 社会心理参照（ステレオタイプ注意付き） |
+| E | [episode_social.md](episode_social.md) | 社会心理参照（同調・内と外・返報と借り・正当化・帰属のずれ・権威と役割・傍観・面子、属性の傾向、追試の注意、組み合わせ例、診断） |
 | F | [episode_tempo_ensemble.md](episode_tempo_ensemble.md) | 序盤／中盤／終盤／多人数テンポ（密度の対になる指針） |
 | G | [episode_engine_map.md](episode_engine_map.md) | 展開エンジン表・運用カード・昭和的勢い展開（E2） |
 | H | [episode_reality.md](episode_reality.md) | リアリティの設計（説得力の配分・帰結払い・力み検出） |
@@ -29,6 +29,10 @@
 | V | [episode_flow_peak_payoff.md](episode_flow_peak_payoff.md) | 流れ・山・オチの構造論・PEAK（約束・変調・流れ・山・オチ・後味の6層、入れ子、失敗パターン）。主に事後の診断。プロットのアレンジでは selected に無くても読む |
 | W | [episode_flow_break.md](episode_flow_break.md) | 流れ破壊と転の設計・FRACTIO（転の判定、壊す対象13種、壊さない転、置き場所の目安、設計テンプレート）。プロットのアレンジでは selected に無くても読む |
 | X | [episode_golden_structure.md](episode_golden_structure.md) | 黄金律の構造（三幕構成・ヒーローズ・ジャーニー・Save the Cat）。作者が型を選んだときだけ使い、既定にしない |
+| Y | [episode_intimacy_slope.md](episode_intimacy_slope.md) | 親密さのスロープ（七つの境界軸×越境の四段階、触媒と制動、自覚のトリガー、フェーズ P1〜P9、スロープの法則、一線の手前の処理） |
+| Z | [episode_engagement_departure.md](episode_engagement_departure.md) | 婚約からの離脱（二つの帳簿・旧配置・内的確証と外的確証・上昇と下降、Phase 1〜10、組み合わせ例、最小構成、閉じられた帳簿） |
+| AA | [episode_sparse_dialogue.md](episode_sparse_dialogue.md) | 会話の少ない場面の本文化（演出の層・7媒体。沈黙を話題で埋めない。ビートは既存 `beats.yaml`）。口調が短い・沈黙指定・会話を足さずに分量を足すときだけ読む |
+| AB | [episode_sound.md](episode_sound.md) | 地の文の現場音（置き方と語の種。独立行が既定。漫画の効果音とは別）。剣戟・打撃・足音・道具・布革・水火・環境の音を地の文に置きたいときだけ読む |
 
 関連: [../common/epsode_common.md](../common/epsode_common.md)（恋愛・描写）
 

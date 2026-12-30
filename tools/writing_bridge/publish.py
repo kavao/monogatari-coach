@@ -8,6 +8,8 @@ import sys
 from pathlib import Path
 from typing import Literal
 
+import yaml
+
 from metron.repair import normalize_novel_body, strip_generation_markers
 from metron.repair_steps import StepModel
 from metron.storage import atomic_write_text
@@ -56,6 +58,7 @@ _SCENE_ANCHOR = re.compile(
 _HEADING = re.compile(r"(?m)^(#{1,6})[ \t]+.+$")
 _OFFSET = re.compile(r"^(\d+):(\d+)$")
 _BEAT_LEFT = re.compile(r"<!--/?beat:|<!--fact:")
+_STATUS_BLOCK_MARK = re.compile(r"<!--\s*status:(?:begin|end)\s*-->")
 _CANONICAL_WRITTEN = "canonical text written"
 
 
@@ -124,6 +127,13 @@ def _lf(text: str) -> str:
 def _clean_scene_body(marked: str) -> str:
     """マーカーを除き、Beat境界に残った連続空行を段落1つ分へ畳む。"""
 
+    # 章末ステータスのブロックは status_block の run でだけ置く。場面の候補に begin / end の印が
+    # あれば拒む（本文内の通知の status:line は場面の一部なので通す）。
+    if _STATUS_BLOCK_MARK.search(marked):
+        raise BridgeError(
+            "JOB_CONFLICT",
+            "scene candidates must not contain status:begin / status:end; use a status_block run",
+        )
     body = normalize_body(strip_generation_markers(marked))
     if _BEAT_LEFT.search(body):
         raise BridgeError("JOB_CONFLICT", "published body still contains Beat/fact markers")
@@ -211,23 +221,40 @@ def replacement_span(
     selector: Selector | None,
     request_kind: RequestKind,
 ) -> tuple[int, int]:
+    # 章末ステータスのブロック（CHAPTER_STATUS）は本文の外。編集範囲はブロックの手前までにし、
+    # 追記はブロックの直前へ、場面の差し替えはブロックの始まりで切る。ブロックは status_block の
+    # run でだけ置き換える（writing_bridge/status_block.py）。
+    from chapter_status import body_end
+
+    limit = body_end(text)
     if request_kind is RequestKind.APPEND:
-        return len(text), len(text)
+        return limit, limit
     anchored = scene_anchor_span(text, scene_id)
     if anchored is not None:
-        return anchored
+        return _clip_to_body(anchored, limit)
     if selector is None:
-        if text.strip():
+        if text[:limit].strip():
             raise BridgeError(
                 "MISSING_FIELD",
                 "existing text requires a selector, scene anchor, or append",
             )
-        return 0, len(text)
+        return 0, limit
     if selector.kind is SelectorKind.OFFSET:
-        return _offset_span(text, selector.value)
+        return _clip_to_body(_offset_span(text, selector.value), limit)
     if selector.kind is SelectorKind.HEADING:
-        return _heading_span(text, selector.value)
-    return _comment_span(text, selector.value)
+        return _clip_to_body(_heading_span(text, selector.value), limit)
+    return _clip_to_body(_comment_span(text, selector.value), limit)
+
+
+def _clip_to_body(span: tuple[int, int], limit: int) -> tuple[int, int]:
+    start, end = span
+    if start > limit:
+        raise BridgeError(
+            "JOB_CONFLICT",
+            "the target lies inside the chapter status block; use a status_block run",
+            refs={"start": start, "limit": limit},
+        )
+    return start, min(end, limit)
 
 
 def compose_published(
@@ -488,6 +515,45 @@ def _refuse_if_c1_not_ready(
     )
 
 
+def _check_metron_before_publish(
+    root: Path, dest: Path, request: RequestDocument, repo_root: Path, marked: Path,
+) -> str:
+    """採用候補の必須指摘を確認する。既存計測があれば同じ版を再利用する。"""
+    if request.flags.metron is not FlagValue.ON:
+        return ""
+    from .repair import required_repair_reasons
+
+    metron = metron_scene_dir(root, request.scene_id)
+    plan = commands.load_beat_plan(metron / "beats.yaml")
+    cached = commands._matching_metron_edition(metron, raw_sha256(marked))
+    if cached is not None and (metron / f"draft.{cached[0]:03d}.md").is_file():
+        edition, metrics, spans = cached
+        clean = (metron / f"draft.{edition:03d}.md").read_text(encoding="utf-8")
+    else:
+        result = commands.analyze_marked_text(marked.read_text(encoding="utf-8"), plan, run=1)
+        metrics, spans, clean = result.metrics, result.spans, result.clean_text
+        finish = commands._edition_finish_reason(root, dest, marked, metrics)
+        if finish:
+            metrics.metrics.finish_reason = finish
+    calibration = None
+    if request.model.calibrated:
+        try:
+            calibration = commands.load_model_calibration(
+                repo_root / "config" / "metron_models.yaml", request.model.id)
+        except commands.CalibrationNotReady:
+            pass
+        except (OSError, ValueError, yaml.YAMLError) as error:
+            # 校正済みのはずのモデルで設定が読めないときは、弱い検査に落とさず止める。
+            raise BridgeError("CONFIG_ERROR", f"cannot load METRON calibration: {error}") from error
+    reasons = required_repair_reasons(metrics, plan, calibration, clean, spans)
+    warning = ("MODEL_UNCALIBRATED: 対応範囲・打ち切り・指定された確定台詞を確認"
+               if calibration is None else "")
+    if reasons:
+        raise BridgeError("JOB_CONFLICT", "METRON required findings: " + ", ".join(reasons)
+                          + (f"; {warning}" if warning else ""), refs={"reasons": reasons})
+    return warning
+
+
 def _follow_inspect(
     root: Path,
     dest: Path,
@@ -581,18 +647,24 @@ def publish(
     repo_root: Path,
     observations_path: Path | None = None,
     dry_run: bool = False,
+    approved_overlap: bool = False,
 ) -> tuple[int, str]:
     root, dest, request = _paths(work_root, scene_id, run_id)
     if not authorization.strip():
         raise BridgeError("MISSING_FIELD", "record the user's publish authorization source")
     if not request.permissions.publish:
         raise BridgeError("PERMISSION_DENIED", "this run was prepared without publish permission")
+    if request.request_kind is RequestKind.STATUS_BLOCK:
+        from .status_block import publish_status_block
+
+        return publish_status_block(root, dest, request, authorization=authorization, dry_run=dry_run, approved_overlap=approved_overlap)
     _refuse_active_repair(dest)
     commands._assert_received_candidates_current(root, dest)
     candidate = _candidate(root, dest)
     scene_body = _clean_scene_body(candidate.read_text(encoding="utf-8"))
     text_file = resolve_work_path(root, request.target.text_path)
     state_path = dest / "publish_state.json"
+    prechecked = False
 
     if state_path.is_file():
         state = read_publish_state(state_path)
@@ -604,15 +676,31 @@ def publish(
             if not text_file.is_file() or raw_sha256(text_file) != state.intended_raw_sha256:
                 raise BridgeError("STALE_EVIDENCE", "published text changed after save")
             return 0, f"already published: {text_file}"
+        if request.flags.metron is FlagValue.ON and not _current_is_intended(state, text_file):
+            from chapter_baseline import publish_guard
+            publish_guard(text_file, _assemble(state, scene_body, request.request_kind), approved_overlap)
         if dry_run:
-            return _dry_run_active_state(dest, request, state, scene_body, text_file)
+            warning = _check_metron_before_publish(root, dest, request, repo_root, candidate)
+            code, message = _dry_run_active_state(dest, request, state, scene_body, text_file)
+            return code, message + (f"; {warning}" if warning else "")
     else:
         state = _plan_state(root, request, text_file, candidate, scene_body, authorization)
+        if request.flags.metron is FlagValue.ON:
+            from chapter_baseline import publish_guard
+            publish_guard(text_file, _assemble(state, scene_body, request.request_kind), approved_overlap)
         if dry_run:
             assembled = _assert_assembled_matches_intended(
                 state, scene_body, request.request_kind
             )
-            return _punctuation_dry_run_result(assembled, text_file)
+            warning = _check_metron_before_publish(root, dest, request, repo_root, candidate)
+            code, message = _punctuation_dry_run_result(assembled, text_file)
+            return code, message + (f"; {warning}" if warning else "")
+        # 必須の指摘や C1 で止まる場合は publish_state.json を作らない。作ってから止まると、
+        # 直した候補を受け取り直しても STALE_EVIDENCE になり、同じ run で再試行できない。
+        # C1（CHRONOS ON のときの inspect）を先にして、METRON の確認はその計測を使い回す。
+        _refuse_if_c1_not_ready(root, dest, request, repo_root, observations_path, candidate)
+        _check_metron_before_publish(root, dest, request, repo_root, candidate)
+        prechecked = True
         _save(dest, state)
         _journal(dest, request, note="publish begun", hashes={"candidate": state.candidate_hash})
 
@@ -622,13 +710,15 @@ def publish(
         state.stage = "inspect"
 
     if action == "write" and state.stage in {"backup", "write"} and state.status != "completed":
-        _refuse_if_c1_not_ready(root, dest, request, repo_root, observations_path, candidate)
+        if not prechecked:  # 再開した publish は、保存の前の確認をここで受け直す
+            _refuse_if_c1_not_ready(root, dest, request, repo_root, observations_path, candidate)
+            _check_metron_before_publish(root, dest, request, repo_root, candidate)
         if text_file.is_file() and state.stage == "backup":
             now = _lf(text_file.read_text(encoding="utf-8"))
             if raw_sha256(text_file) == state.original_raw_sha256:
                 start = len(state.prefix)
                 end = len(now) - len(state.suffix) if state.suffix else len(now)
-                if request.request_kind is RequestKind.APPEND:
+                if request.request_kind is RequestKind.APPEND and not state.suffix:
                     start = end = len(now)
                 if now[:start] != state.prefix or now[end:] != state.suffix:
                     raise BridgeError("STALE_EVIDENCE", "text outside the target scene changed")
@@ -683,6 +773,10 @@ def publish(
         report = load_json_model(dest / "report.json", ReportDocument)
         if not _c1_ready(report):
             return 1, f"canonical text written; C1 incomplete: {text_file}; {message}"
+        if request.flags.metron is FlagValue.ON:
+            from chapter_baseline import record_publish
+            backup = resolve_work_path(root, state.backup_path) if state.backup_path else None
+            record_publish(text_file, state.intended_raw_sha256, "publish", backup)
         state.status = "completed"
         state.stage = "done"
         _save(dest, state)

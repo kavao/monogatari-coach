@@ -16,7 +16,9 @@ FIXTURE = ROOT / "tools" / "fixtures" / "writing_bridge"
 if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
+from writing_bridge import context_build
 from writing_bridge.commands import inspect, prepare, receive, status
+from writing_bridge.context_build import extract_usage_notes, load_selected_usage
 from writing_bridge.errors import BridgeError
 from writing_bridge.hashes import EMPTY_RAW_SHA256, read_normalized, text_sha256, raw_sha256
 from writing_bridge.models import ItemStatus, RequestKind, Selector, SelectorKind
@@ -135,7 +137,7 @@ def test_prepare_inspect_ok_does_not_rewrite_text(tmp_path: Path) -> None:
     report = load_json_model(run / "report.json", ReportDocument)
     assert report.chronos_registered is ItemStatus.SUCCESS
     assert not any(item.code == "CHRONOS_NO_SCENE_EVENTS" for item in report.findings)
-    assert report.next_action == "床到達・必須なし → 保存へ"
+    assert report.next_action == "必須なし → 保存へ"
 
 
 def test_stale_hash_is_detected(tmp_path: Path) -> None:
@@ -439,7 +441,7 @@ def test_chronos_without_scene_events_is_nonblocking_finding(tmp_path: Path) -> 
     report = load_json_model(run / "report.json", ReportDocument)
     assert report.chronos_registered is ItemStatus.FINDINGS
     assert any(item.code == "CHRONOS_NO_SCENE_EVENTS" for item in report.findings)
-    assert report.next_action == "床到達・必須なし → 保存へ"
+    assert report.next_action == "必須なし → 保存へ"
     status_code, status_text = status(work, scene_id="ch01-001", run_id="run-0001")
     assert status_code == 0
     assert "chronos_findings: CHRONOS_NO_SCENE_EVENTS" in status_text
@@ -635,6 +637,16 @@ def test_range_mismatch_does_not_count_as_text_state_success(tmp_path: Path) -> 
     observed = load_json_model(run / "observations.json", ObservationsDocument)
     first = next(item for item in observed.items if item.dimension == "outfit")
     assert first.confirmation.value != "match"
+
+
+@pytest.mark.parametrize("text_path", [
+    "novels/000_neutral_trip/_novel_text/novel_text01.md",
+])
+def test_prepare_rejects_wrong_relative_text_path(tmp_path: Path, text_path: str) -> None:
+    work = _copy_ok(tmp_path)
+    with pytest.raises(BridgeError, match="relative to the work folder"):
+        _prepare_ok(work, text_path=text_path, selector=None)
+    assert not (work / "_work" / "writing" / "ch01-001" / "run-0001").exists()
 
 
 def test_prepare_new_allows_missing_text_file(tmp_path: Path) -> None:
@@ -1185,16 +1197,71 @@ def test_prepare_context_shows_advisory_targets(tmp_path: Path) -> None:
     assert pack["chars_instruction"] == instruction_target_chars(40) == 56
     assert pack["paragraphs"] == [1, 2]
     assert pack["advisory"] is True
+    assert pack["sensory"] == 1
+    assert pack["interiority"] == 0
     assert by_id["say_goodbye"]["dialogue_turns"] == [1, 2]
     assert "助言" in md
-    assert "下限40" in md
+    assert "配分の目安40字" in md and "下限40" not in md
+    assert "場面全体の床" in md and "欠落判定" in md
     assert "目標56（助言）" in md
+    assert "感覚1" in md
+    assert "内面0" in md
     assert "床ちょうどは狙わない" in md
     beats_hash = next(
         item.raw_sha256 for item in context.input_hashes if item.path.endswith("beats.yaml")
     )
     assert beats_hash == raw_sha256(work / "_metron" / "ch01-001" / "beats.yaml")
     assert all("overshoot" not in item.path.lower() for item in context.input_hashes)
+
+
+SHOWING_META = """# meta
+
+## 3.7 見せ方軸
+- **プリセット**: relation_slice_style
+- **実効方針**（口語）:
+  - 情報: 内心の独白は短く、手の動きで見せる（INTERIORITY -）
+  - 距離: 読者は兄の目で駅を見る（POV_DISTANCE -）
+- **執筆方針への訳**: 内心の独白は短く、手の動きで見せる。読者は兄の目で駅を見る
+"""
+
+
+def test_prepare_watchlist(tmp_path, monkeypatch):
+    import writing_watchlist as wl
+    work = _copy_ok(tmp_path)
+    monkeypatch.setattr(wl, "ROOT", tmp_path)
+    monkeypatch.setattr(context_build, "howto_root", lambda: tmp_path)
+    for level, cue in [("多用注意", "間の連発"), ("文脈確認", "確認例")]:
+        wl.main(["put", "--level", level, "--cue", cue, "--condition", "試験", "--reason", "履歴例"])
+    run = _prepare_ok(work)
+    for name in ["context.json", "context.md"]:
+        text = (run / name).read_text(encoding="utf-8")
+        assert "間の連発" in text and "確認例" not in text and "履歴例" not in text
+        assert text.count("間の連発") == 1
+    context = json.loads((run / "context.json").read_text(encoding="utf-8"))
+    assert "間の連発" in context["watchlist_notes"][0]
+    assert not any("間の連発" in s for s in context.get("craft_notes", []))
+
+
+def test_prepare_context_carries_showing_policy_without_axis_ids(tmp_path: Path) -> None:
+    work = _copy_ok(tmp_path)
+    (work / "_meta.md").write_text(SHOWING_META, encoding="utf-8")
+    run = _prepare_ok(work)
+    context = load_json_model(run / "context.json", ContextDocument)
+    md = (run / "context.md").read_text(encoding="utf-8")
+    assert context.showing_policy == ["内心の独白は短く、手の動きで見せる。読者は兄の目で駅を見る"]
+    assert "見せ方（作品の約束" in md and "手の動きで見せる" in md
+    assert "外の動作・物・相手の反応で書く" in md
+    assert "足せなければ清書待ち" in md
+    for token in ("INTERIORITY", "POV_DISTANCE", "relation_slice_style", "見せ方軸"):
+        assert token not in md, token
+
+
+def test_prepare_context_without_showing_section_has_no_policy(tmp_path: Path) -> None:
+    work = _copy_ok(tmp_path)
+    run = _prepare_ok(work)
+    context = load_json_model(run / "context.json", ContextDocument)
+    assert context.showing_policy == []
+    assert "見せ方（作品の約束" not in (run / "context.md").read_text(encoding="utf-8")
 
 
 def test_old_context_without_chars_floor_still_loads() -> None:
@@ -1204,6 +1271,7 @@ def test_old_context_without_chars_floor_still_loads() -> None:
     )
     assert context.chars_floor is None
     assert context.instruction_chars == 92
+    assert context.showing_policy == []
 
 
 def test_inspect_floor_met_below_instruction_is_not_tooshort(tmp_path: Path) -> None:
@@ -1312,3 +1380,522 @@ def test_extract_gate_order_note_is_reported_without_blocking_inspect(tmp_path: 
     assert len(notes) == 1
     assert "1 confirmed order edge(s)" in notes[0].note
     assert not any(item.code == "CHRONOS_NO_SCENE_EVENTS" for item in report.findings)
+
+
+USAGE_LEAF_REL = "episode/general/sample_usage.md"
+
+
+def _write_usage_leaf(root: Path, *, marked: bool = True) -> None:
+    leaf = root.joinpath("_how_to", *USAGE_LEAF_REL.split("/"))
+    leaf.parent.mkdir(parents=True, exist_ok=True)
+    mark = "context_usage:\n" if marked else ""
+    leaf.write_text(
+        "# 拍の置き方\n"
+        f"{mark}"
+        "主: 地の文に織り交ぜる。\n"
+        "出した拍では着地と吹き出しの例を開く。\n"
+        "- 例の見出し\n"
+        "\tチュ、チュ\n",
+        encoding="utf-8",
+    )
+    (root / "_how_to.example").mkdir(parents=True, exist_ok=True)
+
+
+def _write_usage_meta(work: Path) -> None:
+    (work / "_meta.md").write_text(
+        "## 3.5 Plan Mode Gate B 記録\n"
+        "- **創作技法契約**:\n"
+        "  - **selected**:\n"
+        f"    - relative_id: {USAGE_LEAF_REL}\n"
+        f"      - working_path: _how_to/{USAGE_LEAF_REL}\n"
+        f"      - effective_path: _how_to/{USAGE_LEAF_REL}\n",
+        encoding="utf-8",
+    )
+
+
+def test_extract_usage_notes_stops_before_examples() -> None:
+    text = (
+        "# 拍の置き方\n"
+        "context_usage:\n"
+        "主: 地の文に織り交ぜる。\n"
+        "従: 独立行。\n"
+        "出した拍では着地と吹き出しの例を開く。\n"
+        "\n"
+        "- 例の見出し\n"
+        "\tチュ、チュ\n"
+        "\tくちゅくちゅ\n"
+    )
+    notes = extract_usage_notes(text)
+    assert notes == [
+        "主: 地の文に織り交ぜる。",
+        "従: 独立行。",
+        "出した拍では着地と吹き出しの例を開く。",
+    ]
+    assert "チュ、チュ" not in notes
+    assert not any(item.startswith("-") for item in notes)
+
+
+def test_extract_usage_notes_skips_old_name_line() -> None:
+    text = "# 拍の置き方\ncontext_usage:\n旧称: 別名。\n主: 地の文に織り交ぜる。\n"
+    assert extract_usage_notes(text) == ["主: 地の文に織り交ぜる。"]
+
+
+def test_extract_usage_notes_keeps_bullets_before_examples() -> None:
+    text = (
+        "# 拍の置き方\n"
+        "context_usage:\n"
+        "主: 地の文に織り交ぜる。\n"
+        "- 出した拍では着地と吹き出しの例を開く。\n"
+        "- 口・掌だけの出すは吹き出しを開かない。\n"
+        "- 例の見出し\n"
+        "\tチュ、チュ\n"
+    )
+    notes = extract_usage_notes(text)
+    assert notes == [
+        "主: 地の文に織り交ぜる。",
+        "- 出した拍では着地と吹き出しの例を開く。",
+        "- 口・掌だけの出すは吹き出しを開かない。",
+    ]
+
+
+def test_extract_usage_notes_rewrites_leaf_relative_reference() -> None:
+    text = "# 拍の置き方\ncontext_usage:\n下の例から、その拍のラベルに合う語を選ぶ。\n"
+    notes = extract_usage_notes(text)
+    assert notes == ["技法葉の「拍の置き方」の例から、その拍のラベルに合う語を選ぶ。"]
+
+
+def test_extract_usage_notes_uses_marked_subheading_not_title() -> None:
+    text = (
+        "# 地の文の現場音\n"
+        "導入。\n"
+        "\n"
+        "## 0. 住み分け\n"
+        "見出しの直後の `context_usage:` は印である。\n"
+        "\n"
+        "## 1. 置き方\n"
+        "context_usage:\n"
+        "既定は独立行である。\n"
+        "\n"
+        "## 2. 剣戟\n"
+        "- 剣戟の例\n"
+        "\tキンッ\n"
+    )
+    notes = extract_usage_notes(text)
+    assert notes == ["既定は独立行である。"]
+    assert "導入。" not in notes
+    assert "キンッ" not in notes
+
+
+def test_extract_usage_notes_strips_links_and_fences() -> None:
+    text = (
+        "# 拍の置き方\n"
+        "context_usage:\n"
+        "既定は独立行である。[novelcore.md](../../novelcore.md) の「擬音」に従う。\n"
+        "```text\n"
+        "コード例\n"
+        "```\n"
+        "音のあとに当たった先を返す。\n"
+    )
+    notes = extract_usage_notes(text)
+    assert notes == [
+        "既定は独立行である。novelcore.md の「擬音」に従う。",
+        "音のあとに当たった先を返す。",
+    ]
+
+
+def test_extract_usage_notes_ignores_heading_and_mark_inside_fence() -> None:
+    text = (
+        "# 本物\n"
+        "context_usage:\n"
+        "本物の使い方。\n"
+        "\n"
+        "## 説明\n"
+        "次のコード例:\n"
+        "```md\n"
+        "# 偽見出し\n"
+        "context_usage:\n"
+        "コード例の中の使い方。\n"
+        "```\n"
+        "説明の続き。\n"
+    )
+    notes = extract_usage_notes(text)
+    assert notes == ["本物の使い方。"]
+    assert "コード例の中の使い方。" not in notes
+
+
+def test_extract_usage_notes_unmarked_heading_does_not_take_fence_mark() -> None:
+    text = (
+        "## 0. 住み分け\n"
+        "見出しの直後の `context_usage:` は印である。\n"
+        "\n"
+        "```md\n"
+        "# 偽見出し\n"
+        "context_usage:\n"
+        "コード例の中の使い方。\n"
+        "```\n"
+    )
+    assert extract_usage_notes(text) == []
+
+
+def test_extract_usage_notes_skips_multiline_html_comment() -> None:
+    text = (
+        "# 本物\n"
+        "context_usage:\n"
+        "本物の使い方。\n"
+        "<!--\n"
+        "コメント内の行。\n"
+        "context_usage:\n"
+        "コメント内の使い方。\n"
+        "-->\n"
+        "本物の続き。\n"
+    )
+    notes = extract_usage_notes(text)
+    assert notes == ["本物の使い方。", "本物の続き。"]
+    assert "コメント内の行。" not in notes
+    assert "コメント内の使い方。" not in notes
+    assert "-->" not in notes
+
+
+def test_extract_usage_notes_ignores_heading_inside_tilde_fence() -> None:
+    text = (
+        "# 本物\n"
+        "context_usage:\n"
+        "本物の使い方。\n"
+        "~~~md\n"
+        "# 偽見出し\n"
+        "context_usage:\n"
+        "コード例の中の使い方。\n"
+        "~~~\n"
+        "本物の続き。\n"
+    )
+    notes = extract_usage_notes(text)
+    assert notes == ["本物の使い方。", "本物の続き。"]
+    assert "コード例の中の使い方。" not in notes
+
+
+def test_extract_usage_notes_inner_shorter_backticks_do_not_close_fence() -> None:
+    text = (
+        "# 本物\n"
+        "context_usage:\n"
+        "本物の使い方。\n"
+        "````md\n"
+        "```\n"
+        "# 偽見出し\n"
+        "context_usage:\n"
+        "コード例の中の使い方。\n"
+        "```\n"
+        "````\n"
+        "本物の続き。\n"
+    )
+    notes = extract_usage_notes(text)
+    assert notes == ["本物の使い方。", "本物の続き。"]
+    assert "コード例の中の使い方。" not in notes
+
+
+def test_extract_usage_notes_skips_comment_starting_mid_line() -> None:
+    text = (
+        "# 本物\n"
+        "context_usage:\n"
+        "本物の使い方。<!--\n"
+        "コメント内の行。\n"
+        "context_usage:\n"
+        "コメント内の使い方。\n"
+        "-->\n"
+        "本物の続き。\n"
+    )
+    notes = extract_usage_notes(text)
+    assert notes == ["本物の使い方。", "本物の続き。"]
+    assert "コメント内の行。" not in notes
+    assert "コメント内の使い方。" not in notes
+
+
+def test_extract_usage_notes_without_mark_is_empty() -> None:
+    text = (
+        "# 接触音と声\n"
+        "主: 地の文に織り交ぜる。\n"
+        "- 例の見出し\n"
+        "\tチュ、チュ\n"
+    )
+    assert extract_usage_notes(text) == []
+    assert extract_usage_notes("# ほかの節\n本文。\n") == []
+
+
+def test_load_selected_usage_when_marked_leaf_selected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    catalogs = tmp_path / "repo"
+    _write_usage_leaf(catalogs)
+    monkeypatch.setattr(context_build, "howto_root", lambda: catalogs)
+    work = tmp_path / "work"
+    work.mkdir()
+    _write_usage_meta(work)
+    notes = load_selected_usage(work)
+    joined = "\n".join(notes)
+    assert "出した拍" in joined
+    assert "例の見出し" not in joined
+    assert not any(item.startswith("-") for item in notes)
+
+
+def test_load_selected_usage_without_selected_is_empty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    catalogs = tmp_path / "repo"
+    _write_usage_leaf(catalogs)
+    monkeypatch.setattr(context_build, "howto_root", lambda: catalogs)
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "_meta.md").write_text(
+        "## 3.5 Plan Mode Gate B 記録\n"
+        "- **創作技法契約**:\n"
+        "  - **selected**:\n"
+        "    - relative_id: naming.md\n"
+        "      - working_path: _how_to/naming.md\n",
+        encoding="utf-8",
+    )
+    assert load_selected_usage(work) == []
+
+
+def test_load_selected_usage_without_leaf_file_is_empty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    catalogs = tmp_path / "repo"
+    (catalogs / "_how_to.example").mkdir(parents=True)
+    monkeypatch.setattr(context_build, "howto_root", lambda: catalogs)
+    work = tmp_path / "work"
+    work.mkdir()
+    _write_usage_meta(work)
+    assert load_selected_usage(work) == []
+
+
+def test_load_selected_usage_unmarked_selected_is_empty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    catalogs = tmp_path / "repo"
+    _write_usage_leaf(catalogs, marked=False)
+    monkeypatch.setattr(context_build, "howto_root", lambda: catalogs)
+    work = tmp_path / "work"
+    work.mkdir()
+    _write_usage_meta(work)
+    assert load_selected_usage(work) == []
+
+
+def test_prepare_injects_usage_notes_when_marked_leaf_selected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    catalogs = tmp_path / "repo"
+    _write_usage_leaf(catalogs)
+    monkeypatch.setattr(context_build, "howto_root", lambda: catalogs)
+    work = _copy_ok(tmp_path)
+    _write_usage_meta(work)
+    run = _prepare_ok(work)
+    context = load_json_model(run / "context.json", ContextDocument)
+    md = (run / "context.md").read_text(encoding="utf-8")
+    assert context.craft_notes
+    assert any("出した拍" in item for item in context.craft_notes)
+    assert "技法の使い方:" in md
+    assert "地の文・台詞に写さない" in md
+    assert "出した拍" in md
+    assert "例の見出し" not in md
+    assert "チュ、チュ" not in md
+
+
+def test_prepare_skips_expression_notes_when_mix_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    catalogs = tmp_path / "repo"
+    _write_usage_leaf(catalogs)
+    expr = catalogs / "_how_to" / "expression.md"
+    expr.write_text(
+        "# expression\n"
+        "context_usage:\n"
+        "状態が ON のとき、実効の表現ミックスに従う。\n",
+        encoding="utf-8",
+    )
+    (catalogs / "_how_to.example").mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(context_build, "howto_root", lambda: catalogs)
+    work = _copy_ok(tmp_path)
+    (work / "_meta.md").write_text(
+        "## 3.5 Plan Mode Gate B 記録\n"
+        "- **創作技法契約**:\n"
+        "  - **selected**:\n"
+        f"    - relative_id: {USAGE_LEAF_REL}\n"
+        f"      - working_path: _how_to/{USAGE_LEAF_REL}\n"
+        f"      - effective_path: _how_to/{USAGE_LEAF_REL}\n"
+        "    - relative_id: expression.md\n"
+        "      - working_path: _how_to/expression.md\n"
+        "      - effective_path: _how_to/expression.md\n"
+        "## 3.8 表現ミックス\n"
+        "- **状態**: OFF\n",
+        encoding="utf-8",
+    )
+    run = _prepare_ok(work)
+    context = load_json_model(run / "context.json", ContextDocument)
+    md = (run / "context.md").read_text(encoding="utf-8")
+    assert any("出した拍" in item for item in context.craft_notes)
+    assert not any("表現ミックス" in item for item in context.craft_notes)
+    assert "出した拍" in md
+    assert "実効の表現ミックス" not in md
+
+
+def test_prepare_without_marked_usage_does_not_inject(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    catalogs = tmp_path / "repo"
+    _write_usage_leaf(catalogs)
+    monkeypatch.setattr(context_build, "howto_root", lambda: catalogs)
+    work = _copy_ok(tmp_path)
+    run = _prepare_ok(work)
+    context = load_json_model(run / "context.json", ContextDocument)
+    md = (run / "context.md").read_text(encoding="utf-8")
+    assert context.craft_notes == []
+    assert "技法の使い方:" not in md
+
+
+def test_prepare_stops_when_config_genre_lacks_chapter_fields(tmp_path: Path) -> None:
+    work = tmp_path / "177_test"
+    (work / "_novel_text").mkdir(parents=True)
+    (work / "config.md").write_text(
+        "## 基本情報\n\n| 項目 | 内容 |\n|------|------|\n"
+        "| METRON | ON |\n| CHRONOS | OFF |\n| ジャンル | body_therapy |\n",
+        encoding="utf-8",
+    )
+    (work / "design_specification.md").write_text(
+        "### 第1章 はじまり\n**手当て**: 肩から背\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(BridgeError) as caught:
+        prepare(
+            work,
+            scene_id="ch01-001",
+            text_path="_novel_text/novel_text01.md",
+            request_kind=RequestKind.NEW,
+            model_id="local-writer",
+            selector=None,
+            links_path=None,
+            repo_root=ROOT,
+        )
+    assert caught.value.code == "CHAPTER_FIELDS"
+    assert "深度" in str(caught.value)
+    assert not (work / "_work" / "writing").exists()
+
+
+def test_prepare_refine_skips_chapter_field_guard(tmp_path: Path) -> None:
+    work = _copy_ok(tmp_path)
+    config = (work / "config.md").read_text(encoding="utf-8")
+    if "| ジャンル |" not in config:
+        config = config.replace(
+            "| AUDIT_LOG | OFF |",
+            "| AUDIT_LOG | OFF |\n| ジャンル | body_therapy |",
+        )
+        (work / "config.md").write_text(config, encoding="utf-8")
+    code, message = prepare(
+        work,
+        scene_id="ch01-001",
+        text_path="_novel_text/novel_text01.md",
+        request_kind=RequestKind.REFINE,
+        model_id="local-writer",
+        selector=Selector(kind=SelectorKind.HEADING, value="第一章　駅までの道"),
+        links_path=None,
+        repo_root=ROOT,
+    )
+    assert code == 0, message
+    assert "prepared" in message
+
+
+def test_prepare_allows_filled_fields_and_declined_and_stops_on_depth_trigger(tmp_path: Path) -> None:
+    # 1. config_genre 発火で必須欄が揃っていれば通る
+    work = _copy_ok(tmp_path)
+    config = (work / "config.md").read_text(encoding="utf-8")
+    if "| ジャンル |" not in config:
+        config = config.replace(
+            "| AUDIT_LOG | OFF |",
+            "| AUDIT_LOG | OFF |\n| ジャンル | body_therapy |",
+        )
+        (work / "config.md").write_text(config, encoding="utf-8")
+    (work / "design_specification.md").write_text(
+        "### 第1章 はじまり\n**深度**: 深度Lv.1\n**越え方**: 越え方①\n",
+        encoding="utf-8",
+    )
+    code, message = prepare(
+        work,
+        scene_id="ch01-001",
+        text_path="_novel_text/novel_text01.md",
+        request_kind=RequestKind.NEW,
+        model_id="local-writer",
+        selector=Selector(kind=SelectorKind.HEADING, value="第一章　駅までの道"),
+        links_path=None,
+        repo_root=ROOT,
+        dry_run=True,
+    )
+    assert code == 0, message
+
+    # 2. design_chapter_fields_any（深度行）だけで発火し、越え方欠落で止める
+    work2 = tmp_path / "depth_only"
+    (work2 / "_novel_text").mkdir(parents=True)
+    (work2 / "config.md").write_text(
+        "## 基本情報\n\n| 項目 | 内容 |\n|------|------|\n| METRON | ON |\n| CHRONOS | OFF |\n",
+        encoding="utf-8",
+    )
+    (work2 / "design_specification.md").write_text(
+        "### 第1章 はじまり\n**深度**: 深度Lv.1\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(BridgeError) as caught:
+        prepare(
+            work2,
+            scene_id="ch01-001",
+            text_path="_novel_text/novel_text01.md",
+            request_kind=RequestKind.NEW,
+            model_id="local-writer",
+            selector=None,
+            links_path=None,
+            repo_root=ROOT,
+        )
+    assert caught.value.code == "CHAPTER_FIELDS"
+    assert "越え方" in str(caught.value)
+
+    # 3. 契約見送りならスキップして進む
+    (work2 / "_meta.md").write_text("- **現行化**: 契約見送り（2026-12-27）\n", encoding="utf-8")
+    (work2 / "_work" / "metron" / "ch01-001").mkdir(parents=True)
+    (work2 / "_work" / "metron" / "ch01-001" / "beats.yaml").write_text(
+        "schema: 1\nscene_id: ch01-001\nbeats:\n  - id: b1\n    type: action\n    intent: 動く\n    chars_hint: 100\n",
+        encoding="utf-8",
+    )
+    try:
+        prepare(
+            work2,
+            scene_id="ch01-001",
+            text_path="_novel_text/novel_text01.md",
+            request_kind=RequestKind.NEW,
+            model_id="local-writer",
+            selector=None,
+            links_path=None,
+            repo_root=ROOT,
+            dry_run=True,
+        )
+    except BridgeError as error:
+        assert error.code != "CHAPTER_FIELDS"
+
+
+def test_prepare_raises_on_invalid_format_manifest(tmp_path: Path) -> None:
+    fake_repo = tmp_path / "repo"
+    (fake_repo / "_how_to").mkdir(parents=True)
+    (fake_repo / "_how_to" / "format_manifest.yaml").write_text("schema_version: 99\n", encoding="utf-8")
+    work = tmp_path / "work"
+    (work / "_novel_text").mkdir(parents=True)
+    (work / "config.md").write_text(
+        "## 基本情報\n\n| 項目 | 内容 |\n|------|------|\n| METRON | ON |\n| CHRONOS | OFF |\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(BridgeError) as caught:
+        prepare(
+            work,
+            scene_id="ch01-001",
+            text_path="_novel_text/novel_text01.md",
+            request_kind=RequestKind.NEW,
+            model_id="local-writer",
+            selector=None,
+            links_path=None,
+            repo_root=fake_repo,
+        )
+    assert caught.value.code == "FORMAT_MANIFEST_INVALID"

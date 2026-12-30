@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import unicodedata
 
+from fixed_dialogue import fixed_dialogue_mismatches, preserves_dialogue
 from novel_char_count import count_chars
 
 from .markers import embed_beat_markers, parse_markers
@@ -73,16 +74,16 @@ def build_expand_prompt(beat: Beat, current_text: str, avoid: tuple[str, ...] = 
         + "\n現在の Beat 本文:\n"
         + current_text
         + "\n\nDeepen 指示:\n"
-        + f"現在 {current}字。下限 {budget.chars_floor}字。指示目標 {budget.chars_instruction}字。"
-        + f"段落下限 {para_low}、会話往復下限 {dlg_low}。"
+        + f"現在 {current}字。配分の目安 {budget.chars_floor}字。指示目標 {budget.chars_instruction}字（助言）。"
+        + f"段落下限 {para_low}、発話行数の下限 {dlg_low}。"
         + f"段落の残余裕 {_axis_room_label(observed_para, (para_low, para_high))}、"
         + f"会話の残余裕 {_axis_room_label(observed_dlg, (dlg_low, dlg_high))}。"
         + "現在の出来事・結末・視点を変更せず、現在の本文を残したまま、"
         + "既にある出来事の解像度（動作の分解・感覚・心理の迷いと判断・相手の反応・その人物らしい癖、本文に既にある過去と因果）と、"
-        + "感情の変化と身体の変化、会話を、言い換えではなく固有の情報で深めて下限を超えること。"
+        + "感情の変化と身体の変化、会話を、言い換えではなく固有の情報で深めること。"
         + "新しい出来事・人物・過去・選択・所持品・事実は足さない。"
-        + "字数だけを同一段落へ足しても、段落数・会話往復の不足は解消しない。"
-        + "段落が下限未満なら空行で段落を増やし、会話往復が下限未満なら往復を足す。"
+        + "字数だけを同一段落へ足しても、段落数・発話行数の不足は解消しない。"
+        + "段落が下限未満なら空行で段落を増やし、発話行数が下限未満なら、設計で必要な発話を確認し、既に伝える内容の範囲で補う。新しい情報や、うなずきと重なるだけの相づちを足さない。"
         + "同じ内容の反復や埋草は禁止。書き直し、要約、既存文の削除は禁止する。\n"
         + style_rules_text(avoid)
     )
@@ -212,6 +213,7 @@ def validate_expansion(
     retention_threshold: float,
     others: tuple[str, ...] = (),
     allowed_repeats: tuple[str, ...] = (),
+    dialogue_turns_max: int | None = None,
 ) -> ExpansionCheck:
     if not 0 <= retention_threshold <= 1:
         raise ValueError("retention_threshold must be between 0 and 1")
@@ -230,6 +232,14 @@ def validate_expansion(
             ratio,
             "original sentence retention is below the calibrated threshold",
         )
+    if dialogue_turns_max is not None:
+        # 計画 §11.2: 会話の往復で所作の代わりにしない。計画の上限を超えて会話を増やす候補は採らない。
+        before_turns = _dialogue_turns(_body_lines(original_n))
+        after_turns = _dialogue_turns(_body_lines(candidate_n))
+        if after_turns > dialogue_turns_max and after_turns > before_turns:
+            return ExpansionCheck(
+                False, ratio,
+                f"candidate exceeds the planned dialogue turns ({after_turns} > {dialogue_turns_max})")
     hit = find_deepen_paraphrase(original_n, candidate_n)
     if hit is not None:
         return ExpansionCheck(
@@ -314,6 +324,7 @@ def run_expand_loop(
     max_attempts: int = 2,
     others: tuple[str, ...] = (),
     allowed_repeats: tuple[str, ...] = (),
+    dialogue_cap: bool = False,
 ) -> RepairResult:
     """provider を直接知らない Expand ループ。
 
@@ -330,12 +341,16 @@ def run_expand_loop(
         candidate = strip_generation_markers(
             unicodedata.normalize("NFC", expander(build_expand_prompt(beat, original, avoid)))
         )
+        if not preserves_dialogue(candidate, beat.fixed_dialogue):
+            checks.append(ExpansionCheck(False, 0.0, "FixedDialogueMismatch"))
+            continue
         check = validate_expansion(
             original,
             candidate,
             retention_threshold=retention_threshold,
             others=others,
             allowed_repeats=allowed_repeats,
+            dialogue_turns_max=beat.budget.dialogue_turns[1] if dialogue_cap else None,
         )
         checks.append(check)
         if check.accepted:
@@ -500,6 +515,8 @@ def _repair_scene_impl(
     checkpoint: Callable[[dict[str, str]], None] | None = None,
     force_deepen_ids: list[str] | None = None,
     force_ending_rush: bool = False,
+    scene_floor_deepen: bool = False,
+    dialogue_cap: bool = False,
     restrict_beat_ids: list[str] | None = None,
     allowed_repeats: tuple[str, ...] = (),
 ) -> SceneRepairResult:
@@ -511,6 +528,11 @@ def _repair_scene_impl(
 
     classification = classify_metrics(metrics, beat_plan, calibration, spans=spans)
     beat_texts = _text_by_beat(clean_text, beat_plan, spans)
+    # 明示の Deepen（目標なしの全体の深化）は、始めたときの字数の +15% までで追加の深化を止める（計画 §8.4）。
+    growth_limit: int | None = None
+    if scene_floor_deepen:
+        from .length import growth_cap
+        growth_limit = growth_cap(_scene_chars(beat_plan, beat_texts))
     if checkpoint:
         checkpoint(dict(beat_texts))
     if dispatch and checkpoint:
@@ -532,10 +554,7 @@ def _repair_scene_impl(
     )
     missing_ids = _finding_beats(classification.findings, Failure.BEAT_MISSING)
     missing_set = set(missing_ids)
-    ending = any(
-        finding.failure == Failure.ENDING_RUSH and finding.auto_repair
-        for finding in classification.findings
-    ) or force_ending_rush
+    ending = force_ending_rush
     ending_beat_id = beat_plan.beats[-1].id if ending else None
     thin_ids = [
         beat_id
@@ -556,7 +575,7 @@ def _repair_scene_impl(
             ending_beat_id = None
     scene_too_short = any(
         finding.failure == Failure.TOO_SHORT
-        and finding.auto_repair
+        and scene_floor_deepen
         and finding.beat_id is None
         for finding in classification.findings
     )
@@ -567,6 +586,8 @@ def _repair_scene_impl(
     deepen_ids = list(required_deepen)
     extra_ids: list[str] = []
     notes: list[str] = []
+    if not ending and any(item.failure == Failure.ENDING_RUSH for item in classification.findings):
+        notes.append("ENDING_RUSH_ADVISORY: review the ending; no automatic regeneration")
     if scene_too_short:
         already = set(deepen_ids) | missing_set
         if ending_beat_id is not None:
@@ -602,7 +623,7 @@ def _repair_scene_impl(
             previous_context=_previous_text(index_by_id[beat_id], beat_plan, beat_texts),
         )
         candidate = dispatch("regenerate", beat_id, prompt) if dispatch else generator(prompt)
-        if candidate.strip():
+        if candidate.strip() and preserves_dialogue(strip_generation_markers(candidate), beat.fixed_dialogue):
             beat_texts[beat_id] = strip_generation_markers(candidate)
             regenerated.append(beat_id)
         else:
@@ -615,7 +636,8 @@ def _repair_scene_impl(
         if (
             scene_too_short
             and beat_id not in required_deepen_set
-            and _scene_chars(beat_plan, beat_texts) >= scene_floor
+            and (_scene_chars(beat_plan, beat_texts) >= scene_floor
+                 or (growth_limit is not None and _scene_chars(beat_plan, beat_texts) >= growth_limit))
         ):
             continue
         beat = by_id[beat_id]
@@ -629,6 +651,7 @@ def _repair_scene_impl(
             retention_threshold=_retention_threshold(calibration),
             others=_other_texts(beat_plan, beat_texts, beat_id),
             allowed_repeats=allowed_repeats,
+            dialogue_cap=dialogue_cap,
         )
         expansions[beat_id] = result
         if result.accepted:
@@ -636,11 +659,6 @@ def _repair_scene_impl(
         else:
             escalated.add(beat_id)
 
-    if (ending and not force_ending_rush and not truncated
-            and _scene_chars(beat_plan, beat_texts) >= scene_floor):
-        # D16: 床に届いたあとの EndingRush は末尾を作り直さず、報告に残す（章末の状態を変えやすいため）。
-        ending = False
-        notes.append("ENDING_RUSH_ADVISORY: scene floor is met; the ending was not regenerated")
     if ending and ending_beat_id not in missing_set:
         final_beat = beat_plan.beats[-1]
         generator = regenerator or expander
@@ -650,7 +668,7 @@ def _repair_scene_impl(
             previous_context=_previous_text(len(beat_plan.beats) - 1, beat_plan, beat_texts),
         )
         candidate = dispatch("regenerate", final_beat.id, prompt) if dispatch else generator(prompt)
-        if candidate.strip():
+        if candidate.strip() and preserves_dialogue(strip_generation_markers(candidate), final_beat.fixed_dialogue):
             beat_texts[final_beat.id] = strip_generation_markers(candidate)
             regenerated.append(final_beat.id)
         else:
@@ -672,9 +690,12 @@ def _repair_scene_impl(
     # Visit other Beats first; all Deepen attempts still share the per-Beat cap.
     post_beats = sorted(beat_plan.beats, key=lambda beat: beat.id in expansions)
     for beat in post_beats:
-        if not needs_generation or truncated:
+        if not needs_generation or truncated or not scene_floor_deepen:
             break
         if _scene_chars(beat_plan, beat_texts) >= scene_floor:
+            break
+        if growth_limit is not None and _scene_chars(beat_plan, beat_texts) >= growth_limit:
+            notes.append(f"DEEPEN_GROWTH_CAP: stopped at +15% ({growth_limit} chars) before the scene floor")
             break
         if beat.id not in required_deepen_set and beat.id not in extra_set:
             continue
@@ -689,6 +710,7 @@ def _repair_scene_impl(
             retention_threshold=_retention_threshold(calibration), max_attempts=remaining,
             others=_other_texts(beat_plan, beat_texts, beat_id),
             allowed_repeats=allowed_repeats,
+            dialogue_cap=dialogue_cap,
         )
         if result.accepted:
             beat_texts[beat_id] = result.final_text
@@ -760,6 +782,8 @@ def repair_scene(
     expander: Callable[[str], str] | None = None,
     regenerator: Callable[[str], str] | None = None,
     seam_corrector: Callable[[str], str] | None = None,
+    scene_floor_deepen: bool = False,
+    dialogue_cap: bool = False,
 ) -> SceneRepairResult:
     """Compatibility driver for the same non-blocking repair step API."""
     from .repair_steps import begin_repair, next_job, submit_result, RepairJob
@@ -768,7 +792,9 @@ def repair_scene(
                          spans=spans, model="injected-callback",
                          seam_enabled=seam_corrector is not None,
                          deepen_enabled=expander is not None,
-                         regenerate_enabled=regenerator is not None)
+                         regenerate_enabled=regenerator is not None,
+                         scene_floor_deepen=scene_floor_deepen,
+                         dialogue_cap=dialogue_cap)
     while True:
         job = next_job(state)
         if not isinstance(job, RepairJob):
@@ -902,6 +928,11 @@ def run_marked_seam_correction(
             accepted=False,
             reason="seam correction reordered Beats",
             beat_texts=dict(beat_texts),
+        )
+    if fixed_dialogue_mismatches(beat_plan, parsed.clean_text, parsed):
+        return MarkedSeamCorrection(
+            clean_text=source_clean, marked_text=source_marked, accepted=False,
+            reason="FixedDialogueMismatch", beat_texts=dict(beat_texts),
         )
     candidate_clean = parsed.clean_text
     candidate_texts: dict[str, str] = {}

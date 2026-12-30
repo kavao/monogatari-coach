@@ -81,6 +81,8 @@ from manga_prompt_ir.user_directives import (
     omit_tags_for_panel as user_directives_omit_tags,
 )
 from tag_prompt_mask import (
+    apply_negative_omit,
+    load_novel_negative_omit,
     MaskApplyResult,
     MaskRuleSet,
     apply_mask,
@@ -499,7 +501,7 @@ def preview_merged_params(root: Path, provider: str, payload: dict[str, Any]) ->
     )
 
     root_cfg = gen_load_root_config(root / "config" / "image_generation.json")
-    dotenv_map = gen_load_dotenv(root / ".env")
+    dotenv_map = {} if provider == "novelai" else gen_load_dotenv(root / ".env")
     provider_cfg = get_provider_cfg(root_cfg, provider, dotenv_map=dotenv_map)
     return merge_provider_defaults(provider, provider_cfg, payload, root=root)
 
@@ -2317,6 +2319,7 @@ def iter_yaml_manga_jobs(
     omit_panel_background: bool = False,
     include_panel_summary: bool = False,
     mask_rules: MaskRuleSet | None = None,
+    negative_omit: tuple[str, ...] = (),
     page_compiler: str = "legacy",
     text_mode: str | None = None,
     bubble_frame_mode: str | None = None,
@@ -2760,6 +2763,7 @@ def iter_yaml_manga_jobs(
                     panel_neg,
                     panel_omit,
                 )
+                merged_neg, negative_omitted = apply_negative_omit(merged_neg, negative_omit)
                 bundle = format_manga_panel_prompt(
                     page,
                     panel,
@@ -2783,6 +2787,7 @@ def iter_yaml_manga_jobs(
                     "prefix": f"{stem}_p{page_num:02d}_k{panel_index:02d}",
                     "prompt": bundle.prompt,
                     "negative_prompt": bundle.negative_prompt,
+                    "negative_omitted": negative_omitted,
                     "prompt_formatter": bundle.formatter,
                     "negative_mode": bundle.negative_mode,
                     "output_dir": comic_dir.as_posix(),
@@ -2815,6 +2820,7 @@ def iter_jobs_by_input(
     omit_panel_background: bool = False,
     include_panel_summary: bool = False,
     mask_rules: MaskRuleSet | None = None,
+    negative_omit: tuple[str, ...] = (),
     page_compiler: str = "legacy",
     text_mode: str | None = None,
     bubble_frame_mode: str | None = None,
@@ -2838,6 +2844,7 @@ def iter_jobs_by_input(
             omit_panel_background=omit_panel_background,
             include_panel_summary=include_panel_summary,
             mask_rules=mask_rules,
+            negative_omit=negative_omit,
             page_compiler=page_compiler,
             text_mode=text_mode,
             bubble_frame_mode=bubble_frame_mode,
@@ -3023,6 +3030,10 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     p.add_argument(
+        "--omit-negative-tags", nargs="*", default=None, metavar="TAG",
+        help="YAML step1-panels の negative から除外（カンマ区切り可）",
+    )
+    p.add_argument(
         "--replace-tag",
         action="append",
         default=None,
@@ -3199,7 +3210,13 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="作品 _meta.yaml に登録された workflows 一覧を表示して終了",
     )
-    args = p.parse_args(argv)
+    import novelai_precise
+
+    args = novelai_precise.parse_batch_args(p, argv, has_seed=True)
+    precise = args.novelai_precise_reference_id is not None
+    if precise and not args.dry_run and not args.approve_sha256:
+        print(novelai_precise.BLOCKED, file=sys.stderr)
+        return 2
 
     root = repo_root()
     novel = args.novel_dir
@@ -3368,19 +3385,23 @@ def main(argv: list[str] | None = None) -> int:
         bool(args.step2_paraphrase),
         bool(args.no_step2_paraphrase),
     )
-    omit_panel_background = resolve_omit_panel_background(
-        bool(args.omit_panel_background), root
-    )
+    omit_panel_background = bool(args.omit_panel_background)
+    if not precise:
+        omit_panel_background = resolve_omit_panel_background(omit_panel_background, root)
     try:
-        novelai_ref = resolve_novelai_reference(
-            list(args.novelai_reference_image_paths or []),
-            root,
-            novel_dir=novel,
-            portion_id=args.novelai_portion_id,
-            cli_strength=args.novelai_reference_strength,
-            cli_information_extracted=args.novelai_reference_information_extracted,
-        )
-    except FileNotFoundError as e:
+        precise_fields = novelai_precise.batch_fields(args, novel, provider)
+        if precise:
+            novelai_ref = NovelaiReferenceResolution([], 1.0, 1.0, "Vibe off (precise)")
+        else:
+            novelai_ref = resolve_novelai_reference(
+                list(args.novelai_reference_image_paths or []),
+                root,
+                novel_dir=novel,
+                portion_id=args.novelai_portion_id,
+                cli_strength=args.novelai_reference_strength,
+                cli_information_extracted=args.novelai_reference_information_extracted,
+            )
+    except (FileNotFoundError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
     novelai_ref_paths = novelai_ref.paths
@@ -3404,11 +3425,12 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         omit_panel_background = False
-    include_panel_summary = resolve_include_panel_summary(
-        cli_no_flag=bool(args.no_include_panel_summary),
-        root=root,
-        source=args.source,
-    )
+    if precise:
+        include_panel_summary = args.source == "step1-panels" and not args.no_include_panel_summary
+    else:
+        include_panel_summary = resolve_include_panel_summary(
+            cli_no_flag=bool(args.no_include_panel_summary), root=root, source=args.source,
+        )
     try:
         novel_mask = load_novel_mask_rules(
             novel,
@@ -3427,6 +3449,10 @@ def main(argv: list[str] | None = None) -> int:
             replace_pairs=cli_replace,
         )
         mask_rules = novel_mask.merge(cli_mask)
+        negative_omit = tuple(dict.fromkeys([
+            *load_novel_negative_omit(novel, primary_key="manga_tag_batch", fallback_key="character_tag_batch"),
+            *(part.strip() for raw in (args.omit_negative_tags or []) for part in raw.split(",") if part.strip()),
+        ]))
     except ValueError as e:
         print(f"error: マスク設定: {e}", file=sys.stderr)
         return 2
@@ -3437,6 +3463,9 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         mask_rules = MaskRuleSet.empty()
+    if negative_omit and (args.source != "step1-panels" or args.input != "yaml"):
+        print("warning: omit_negative_tags は YAML step1-panels のみ適用します（無視します）", file=sys.stderr)
+        negative_omit = ()
     try:
         input_used, jobs = iter_jobs_by_input(
             novel,
@@ -3454,6 +3483,7 @@ def main(argv: list[str] | None = None) -> int:
             omit_panel_background=omit_panel_background,
             include_panel_summary=include_panel_summary,
             mask_rules=mask_rules,
+            negative_omit=negative_omit,
             page_compiler=args.page_compiler,
             text_mode=args.text_mode,
             bubble_frame_mode=args.bubble_frame_mode,
@@ -3510,7 +3540,11 @@ def main(argv: list[str] | None = None) -> int:
             )
         else:
             print(f"aspect_ratio: {aspect_effective} (manga page default)")
+    if precise:
+        novelai_ref_fields = precise_fields
     print(f"jobs: {len(jobs)}")
+    if negative_omit:
+        print(f"omit_negative_tags: {', '.join(negative_omit)}")
     if args.model is not None:
         print(f"model: {args.model} (--model)")
     if args.grok_image_quality is not None:
@@ -3519,10 +3553,11 @@ def main(argv: list[str] | None = None) -> int:
         print("omit_panel_background: true (step1-panels)")
     if include_panel_summary and args.source == "step1-panels":
         print("include_panel_summary: true (panels[].summary_en をベースタグに併用)")
-    print(
-        f"novelai_reference: {len(novelai_ref_paths)} file(s) "
-        f"(source={novelai_ref_source})"
-    )
+    if not precise:
+        print(
+            f"novelai_reference: {len(novelai_ref_paths)} file(s) "
+            f"(source={novelai_ref_source})"
+        )
     if novelai_ref_paths:
         for ref in novelai_ref_paths:
             print(f"  - {ref}")
@@ -3553,6 +3588,12 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
 
+    try:
+        novelai_precise.validate_scope(jobs, args)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    prepared = []
     for job in jobs:
         out_dir = Path(job["output_dir"])
         if args.subdir_by_page:
@@ -3633,6 +3674,18 @@ def main(argv: list[str] | None = None) -> int:
                     file=sys.stderr,
                 )
                 return 2
+        prepared.append((payload, (job, out_dir, out_dir_posix, page_plan, page_manifest_path, merged)))
+
+    try:
+        planned = novelai_precise.batch_plan(root, prepared, args)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+    for index, (payload, context, approval) in enumerate(planned):
+        if precise and not args.dry_run and not novelai_precise.confirm_next(index, len(planned), payload["file_prefix"]):
+            return 2
+        job, out_dir, out_dir_posix, page_plan, page_manifest_path, merged = context
         if args.dry_run:
             print(f"  [{job['prefix']}] -> {out_dir_posix}")
             print(
@@ -3676,6 +3729,9 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"    mask replaced: {rep}")
                 if mask_result.omitted:
                     print(f"    mask omitted: {', '.join(mask_result.omitted)}")
+            if "negative_omitted" in job:
+                omitted = job["negative_omitted"]
+                print(f"    negative omitted: {', '.join(omitted) if omitted else '(none)'}")
             neg_show = payload["negative_prompt"]
             if len(neg_show) > 160:
                 neg_show = neg_show[:160] + "..."
@@ -3758,7 +3814,7 @@ def main(argv: list[str] | None = None) -> int:
 
         import time
         r = None
-        for retry_i in range(10):
+        for retry_i in range(1 if precise else 10):
             try:
                 child_env = os.environ.copy()
                 child_env["PYTHONIOENCODING"] = "utf-8"
@@ -3769,6 +3825,7 @@ def main(argv: list[str] | None = None) -> int:
                         "--params",
                         str(tf_path),
                         "--json",
+                        *novelai_precise.approval_args(approval, args.measure_anlas),
                     ],
                     cwd=str(root),
                     capture_output=True,
@@ -3777,7 +3834,7 @@ def main(argv: list[str] | None = None) -> int:
                     errors="replace",
                     env=child_env,
                 )
-                if r.returncode == 4: # Concurrent generation is locked
+                if not precise and r.returncode == 4: # Concurrent generation is locked
                     wait_sec = 20 if retry_i >= 5 else 10
                     print(f"info: {job['prefix']} (retry {retry_i+1}/10) - HTTP 429 Concurrent generation is locked. Waiting {wait_sec}s...", file=sys.stderr)
                     time.sleep(wait_sec)

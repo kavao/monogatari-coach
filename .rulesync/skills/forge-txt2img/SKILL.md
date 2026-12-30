@@ -48,7 +48,7 @@ edit CLI（単画像・`--batch`）は必ず `--dry-run` で計画とredacted pa
 | `MONOCRI_MANGA_STEP1_PAGES_PROVIDER_DEFAULT` | `image_provider_novel_manga_batch.py --source step1-pages`（精密ページ生成。既定 `grok_pro`） |
 | `MONOCRI_MANGA_STEP2_PROVIDER_DEFAULT` | `image_provider_novel_manga_batch.py --source step2-pages`（ページ生成。既定 `grok_pro`） |
 | `MONOCRI_MANGA_BACKGROUND_PROVIDER_DEFAULT` | `image_provider_novel_manga_batch.py --source background-concepts`（既定 `grok`） |
-| `MONOCRI_ILLUSTRATION_PROVIDER_DEFAULT` | `image_provider_novel_illustration_batch.py`（挿絵・表紙生成。既定 `grok_pro`） |
+| `MONOCRI_ILLUSTRATION_PROVIDER_DEFAULT` | `image_provider_novel_illustration_batch.py`（挿絵・表紙生成。既定 `novelai`。モデルは NovelAI 5） |
 | `MONOCRI_ILLUSTRATION_MODEL_DEFAULT` | `image_provider_novel_illustration_batch.py` で provider に渡すモデル名または alias。空なら provider の `default_model` |
 | `MONOCRI_ILLUSTRATION_ASPECT_RATIO_DEFAULT` | `image_provider_novel_illustration_batch.py` の既定アスペクト。表紙向け既定は `book_cover`（2:3） |
 | `MONOCRI_ILLUSTRATION_RESOLUTION_DEFAULT` | `image_provider_novel_illustration_batch.py` の既定解像度。Grok 向け既定は `2k` |
@@ -63,9 +63,9 @@ edit CLI（単画像・`--batch`）は必ず `--dry-run` で計画とredacted pa
 | provider | 使用モデル | 主な用途 |
 |----------|-----------|----------|
 | `grok` | `grok-imagine-image-2.0` | キャラタグ一括生成など単体画像 |
-| `grok_pro` | `grok-imagine-image-2.0` | 漫画ページ・表紙/挿絵。quality slug は `--model quality`（2026-11-02 退役予定） |
+| `grok_pro` | `grok-imagine-image-2.0` | 漫画ページ。挿絵は明示したときだけ。quality slug は `--model quality`（2026-11-02 退役予定） |
 
-ツール内では `_GROK_FAMILY = frozenset({"grok", "grok_pro"})` として認識し、API 呼び出しは同じ xAI エンドポイントを共有する。プロバイダ名の違いが `config/image_generation.json` の `default_model` を切り替える。`MONOCRI_GROK_MODEL_TIER_DEFAULT` は `grok` の上書き手段として残す。**漫画・挿絵の高品質生成向けは `grok_pro` を直接指定する。**
+ツール内では `_GROK_FAMILY = frozenset({"grok", "grok_pro"})` として認識し、API 呼び出しは同じ xAI エンドポイントを共有する。プロバイダ名の違いが `config/image_generation.json` の `default_model` を切り替える。`MONOCRI_GROK_MODEL_TIER_DEFAULT` は `grok` の上書き手段として残す。**漫画ページの高品質生成向けは `grok_pro` を直接指定する。** 挿絵の標準は NovelAI 5。
 
 `grok_pro` は旧 provider 名との互換名として残す。xAI の `grok-imagine-image-pro` は 2026-05-15 退役対象で quality slug へ寄せた。**quality slug 自体は 2026-11-02 に退役**し、以後は 2.0 `low` 相当へ転送される。`grok` と `grok_pro` の既定 model は `grok-imagine-image-2.0`（alias `v2` / `imagine2`）。1.0 は `--model standard`、quality slug は `--model quality`。
 
@@ -181,6 +181,9 @@ HTTP 429 / 403 / 5xx などで失敗した場合は、**`.rulesync/rules/workflo
 - 設定は **`config/image_generation.json`** の `providers.novelai`。既定の通信先は `https://image.novelai.net/ai/generate-image`。
 - 描画時は **NovelAI 5** を選ぶ。既定モデルは **`nai-diffusion-5-full`**（alias `v5` / `novelai5`）。Curated は `v5-curated`。V4.5 に戻すときは `v4-5-full`。
 - キャラタグ一括など通常の txt2img は **Vibe なしの NovelAI 5**。作品 `_meta.yaml` の `portion_default` は **`none`**。Vibe を付けると V4.5 に落ちる。
+- **NovelAI V5 精密参照**は明示時だけ使う。「standard の絵柄」は `_how_to/image_refs/novelai/precise/style/standard.png` を `style` にする。用途が曖昧ならキャラ・絵柄・両方・衣装のどれかを聞く。単発は `precise_references`、人物タグ・挿絵・漫画は作品の登録済みセットを `--novelai-precise-reference-id` で選ぶ。消費確認を依頼されたら `--measure-anlas` をプレビューと本番の両方に付ける。
+- V5 Full・通常生成・絵柄1参照・強度1.0で送信可能。複数の人物・衣装・コマは既存の選択条件を使い、同一プロンプトの候補数は単発の `count` または一括の `--count` で指定する。プレビューで画像、用途、強度、寸法、seed、保存先、追加料金と基本料の扱いを示す。`sendable: true` でユーザー承認を得た場合に限り、同じ条件で `--dry-run` を `--approve-sha256 <plan_sha256>` に置き換える。ハッシュは承認の代わりにはならない。複数枚は計画全体のハッシュを使う。各画像は人が開始し、非対話時は対象番号を確認して `--item N` で1枚ずつ実行する。未対応構成での本番コマンド提示、参照を外す代替送信、有料の自動再試行はしない。入力例は `docs/image-generation/index.md`「NovelAI V5 精密参照」。
+- 1回の生成計画は合計10枚程度までとし、全ページの一括生成は対象外とする。
 - **Vibe Transfer / ポーション**（`reference_image_paths` または `reference_image_multiple`）は V5 未提供。`model` 未指定なら自動で **`nai-diffusion-4-5-full`**（`vibe_model`）。V5 を明示したまま参照を付けるとエラー。V4.5 画風が要るときだけ `--novelai-portion-id cross_flat`。
 - ページ生成の既定 provider は **`grok_pro` のまま**（NovelAI には切り替えない）。
 - params JSON か CLI で **`provider=novelai`** を選ぶ。
@@ -409,7 +412,7 @@ type params.json | python tools/image_provider_generate.py --json
 - **バリアント**: `prompt_variants[].danbooru_tags`（`variant_id` ごと）
 - **YAML 構造の検証**: スキル **`novel-tag-character-consistency`** および `python tools/novel_prompt_ir_validate.py novels/<作品フォルダ>`
 - 実行前は必ず **`--dry-run`** でジョブ数・プロバイダ・プロンプト先頭を確認する。
-- キャラクタータグ一括の承認前チャットには、横断正本「画像生成: dry-run から本番まで」に従い、dry-run のプレビューと、dry-run に使った Python コマンド、および `--dry-run` を外した本番コマンドをコードブロックで書く。件数と保存先の要約だけでは足りない。
+- キャラクタータグ一括の承認前チャットには、横断正本「画像生成: dry-run から本番まで」に従い、dry-run のプレビューと、dry-run に使った Python コマンド、および本番コマンドをコードブロックで書く。精密参照は上記の承認ハッシュ指定と未対応時の扱いを守る。件数と保存先の要約だけでは足りない。
 
 ## ワークフロー（タグ → 画像）
 

@@ -9,11 +9,11 @@ Monogatari Coach は、チャットへの指示だけで小説の企画・執筆
 Monogatari Coach のリポジトリを取得し、以降のコマンドを実行する場所へ移動します。
 
 ```bash
-git clone https://github.com/kavao/monocri.git
-cd monocri
+git clone https://github.com/kavao/monogatari-coach.git
+cd monogatari-coach
 ```
 
-このガイドのコマンドは、すべて `monocri` のリポジトリルートで実行します。`.env.example`、`howto_init.py`、`tools/` が見える場所です。
+このガイドのコマンドは、すべて `monogatari-coach` のリポジトリルートで実行します。`.env.example`、`howto_init.py`、`tools/` が見える場所です。
 
 ## 2. uv を入れる
 
@@ -78,7 +78,7 @@ git status --short
 
 ## 5. ルールを再生成する
 
-`.rulesync/` のルール・スキルから、AI ツールごとの入口ファイルを生成します。固定版 Rulesync 15.0.1 の単体バイナリを使うため、Node.js・pnpm・グローバル npm は不要です（詳細は [Rulesync](../rulesync.md)）。
+`.rulesync/` のルール・スキルから、AI ツールごとの入口ファイルを生成します。固定版 Rulesync 43.18.2 の単体バイナリを使うため、Node.js・pnpm・グローバル npm は不要です（詳細は [Rulesync](../rulesync.md)）。
 
 ```powershell
 uv run python tools/install_rulesync.py
@@ -89,10 +89,10 @@ uv run python tools/rulesync.py generate --check
 
 ## 6. `.env` を埋める
 
-最低限、使う画像プロバイダに応じてトークンを設定します。
+最低限、使う画像プロバイダに応じてトークンを設定します。挿絵・表紙の標準は NovelAI 5 なので、挿絵を出す場合は `NOVELAI_ACCESS_TOKEN` を入れます。
 
 ```dotenv
-MONOCRI_ENV_VERSION=2026-05-16
+MONOCRI_ENV_VERSION=2026-12-27
 NOVELAI_ACCESS_TOKEN=
 XAI_API_KEY=
 OPENAI_API_KEY=
@@ -104,8 +104,8 @@ MONOCRI_MANGA_STEP2_PROVIDER_DEFAULT=grok_pro
 MONOCRI_MANGA_BACKGROUND_PROVIDER_DEFAULT=grok
 MONOCRI_FORGE_MODEL_FAMILY_DEFAULT=
 MONOCRI_MANGA_GROK_PRO_DEFAULT_ASPECT_RATIO=manga_b5_portrait
-MONOCRI_ILLUSTRATION_PROVIDER_DEFAULT=grok_pro
-MONOCRI_ILLUSTRATION_MODEL_DEFAULT=
+MONOCRI_ILLUSTRATION_PROVIDER_DEFAULT=novelai
+MONOCRI_ILLUSTRATION_MODEL_DEFAULT=v5
 MONOCRI_ILLUSTRATION_ASPECT_RATIO_DEFAULT=book_cover
 MONOCRI_ILLUSTRATION_RESOLUTION_DEFAULT=2k
 ```

@@ -9,6 +9,8 @@ targets: ["*"]
 
 ## 目的
 
+単一場面のファイルを点検するときは `--scene-contract <場面のcontract.yaml>` で登録した反復を候補から除く。複数場面や章全体では一場面の許可を全体に広げず、候補の文脈を読む。
+
 `_how_to/rewrite.md` の規則のうち**機械判定できる体裁**を自動検出し、清書後の取りこぼしを減らす。LLM が清書ターンの末尾で `--strict` を実行し、exit 0 を確認してから「清書完了」と報告する。
 
 ## 使用タイミング
@@ -17,9 +19,18 @@ targets: ["*"]
 |------|----------|-----------|
 | 執筆直後（誤打の機械校正） | `--profile grammar --fix`（前に `--fix-dry-run`） | 残り warning は人間／rewrite |
 | 執筆直後（検出のみ） | `--profile grammar` | warning のみなら 0 |
-| 清書前の総合チェック | `--profile full` | warning のみなら 0 |
+| 清書前の総合チェック | `--profile full` | warning のみなら 0。`author_note_leak` の error は 1 |
+| 清書前（否定だけ） | `--profile negation` | warning のみなら 0。`author_note_leak` の error は 1 |
+| OFF の起草後・仕上げ | `--profile layout` | 地の文の長さと句点数を集計。仕上げで警告ごとに分割を検討し、演出上維持する場合は理由を記録 |
+| OFF の起草後・清書前後 | `--profile slips` | 指示の漏れ、文の二重書き、敬称、三人称指定時の視点の崩れを info で報告 |
+| OFF の清書前後 | `--profile padding` | 反復などの候補を報告 |
+| 仕上げの段落末 | `--profile hook` | warning のみなら 0。地の文がある章は 0件でも件数と比率を info。25% 超は warning。散らし判断は 20% 超。`--strict` には入れない |
 | 清書完了ゲート | `--strict`（既定 `default`） | 0 でなければ未完了 |
 | CI・`novel_project_check.py` 統合 | `--require-text-lint` | error または warning で 1 |
+
+`--strict` 単独で確認するのは既定の章・作者メタ表現、三点リーダー、台詞末の句点です。grammar、否定表現、段落長、段落末、反復、敬称や視点は保証しません。清書では先に `--profile full` で制作指示の混入も確認します。layout と slips は検出専用で、`--fix` や `--strict` を付けずに使います。
+
+作品直下の `novel_text_rewrite_rules.yaml` に `honorific_allowlist: ["麗子さん"]` と書くと、その呼称だけを敬称検査から除外できます。段落長の基準は標準 YAML の `paragraph_length` を参照し、作品ごとの変更は作者の指定時だけ行います。
 
 ## 実行コマンド
 
@@ -33,6 +44,8 @@ python tools/novel_text_rewrite_lint.py novels/NNN_作品名 --strict
 # プロファイル指定
 python tools/novel_text_rewrite_lint.py novels/NNN_作品名 --profile grammar
 python tools/novel_text_rewrite_lint.py novels/NNN_作品名 --profile full
+python tools/novel_text_rewrite_lint.py novels/NNN_作品名 --profile negation
+python tools/novel_text_rewrite_lint.py novels/NNN_作品名 --profile hook
 
 # 単一ファイル
 python tools/novel_text_rewrite_lint.py novels/NNN_作品名/_novel_text/novel_text01.md
@@ -94,8 +107,11 @@ python tools/novel_text_rewrite_lint.py novels/NNN_作品名/_novel_text/novel_t
 |---------|-----------|------|
 | `default`（未指定時） | A（章メタ）+ B（三点）+ C（セリフ句点） | 通常の清書後 lint |
 | `grammar` | C（セリフ行頭インデント）+ D（段落インデント）+ E（句読点重複・空括弧・助詞・全角スペース） | 執筆直後の誤打・書きかけ検出 |
-| `full` | default + grammar + slop（A〜E・G） | 清書前の総合チェック |
+| `full` | default + grammar + slop + status + negation | 清書前の総合チェック。`hook` は入れない |
+| `negation` | 否定文末 15% 超・時制混在・制作指示混入・「たまま」40% 超 | 清書前の確認。初稿完了条件にはしない |
+| `hook` | 地の文の段落末の引き型。25% 超は warning、それ以外は件数と比率を info（0件含む） | 仕上げの散らし用（判断は 20% 超）。地の文が無いファイルは出さない。`full` と `--strict` には入れない |
 | `slop` | G（低品質文の定型句・記号。info のみ） | 起草・清書の前後に定型句の重なりを見る |
+| `status` | `status_number_in_prose`（本文に数値のステータス。info のみ） | 章末ステータスの作品で、定義のない数値を見る。章末ブロック・`status:line` の行・作品の `status_display.md` で定義した括弧の中は検査しない |
 | `minimal` | B + C | 章メタ未整備の旧稿を体裁のみ確認 |
 | `strict_all` | default + D（段落インデント） | 体裁総仕上げ |
 
@@ -131,6 +147,15 @@ python tools/novel_text_rewrite_lint.py novels/NNN_作品名/_novel_text/novel_t
 - `slop_both_sides`: 「どちらが正解というわけで」「一概には言えない」など
 - `slop_invitation`: 「ぜひ〜みて」「いかがでしょうか」
 - `slop_stock_emotion`: 「胸の奥がじんわり」「言葉にならない」「どこか〜ような」
+
+### H. 否定の復唱・制作指示混入（`negation` / `full`）
+- `negation_sentence_end`: 地の文の否定文末がファイル内 15% 超（warning）。比率だけで直さず、意図を確かめ、読みにくい反復だけを扱う。`〜ない → 〜なかった` の時制変換だけでは減らないため、肯定の動作・状態（「その場に何が残ったか」）へ開く
+- `negation_tense_mismatch`: 同じ段落に過去形の肯定と現在形の否定（info）
+- `author_note_leak`: 「擬音には印を付けない」「執筆注」など制作指示の本文混入（error）。「今回は」「読者」「上限」は単独 error にしない
+- `repeat_tamama`: 「たまま」を含む段落が段落数の 40% 超（warning）。否定を避けて静止を繋ぐと増えやすいため、動作の区切りや別感覚の描写へ散らす
+
+### I. 段落末の引き型（`hook` のみ）
+- `hook_paragraph_end`: 地の文の段落末が「残る／先に／のまま」等に当たる比率。ファイル内 25% 超は warning。それ以外は件数と比率を info（0件含む。仕上げの 20% 判定用）。地の文が無い（台詞だけ）ファイルは出さない。台詞行は数えない。行内の台詞（`「…」`）も段落末として数えない（台詞で閉じるのは散らしであり偏りではない）。「そのまま」は拾わない（「のまま」型だけ）。数字は手がかり。章末と山場を残し、ほかは動作・事実・台詞渡しへ開く。**`full` と `--strict` には入れない**（`--require-text-lint` が `strict` で warning を error へ昇格させるため）
 
 系列 A（意味破綻）・B（過剰圧縮）は機械で拾えない。`_how_to.example/slop_patterns.md`「出す前の検査」で読む。
 

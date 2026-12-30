@@ -12,6 +12,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from fixed_dialogue import preserves_dialogue
 from .calibrate import ModelCalibration
 from .classify import require_calibration
 from .models import BeatPlan, MetricsDocument, SpansDocument
@@ -71,6 +72,9 @@ class RepairSession(StepModel):
     regenerate_enabled: bool = True
     force_deepen_ids: list[str] = Field(default_factory=list)
     force_ending_rush: bool = False
+    scene_floor_deepen: bool = False
+    # 新しく始めた修復だけ True（計画 §11.2 の会話の上限）。古い修復は再生の結果を変えないよう False のまま。
+    dialogue_cap: bool = False
     restrict_beat_ids: list[str] = Field(default_factory=list)
     length: LengthSpec | None = None
     contract_fix: ContractFixSpec | None = None
@@ -90,6 +94,8 @@ def begin_repair(metrics, beat_plan, calibration, *, clean_text, spans,
                  deepen_enabled: bool = True, regenerate_enabled: bool = True,
                  force_deepen_ids: list[str] | None = None,
                  force_ending_rush: bool = False,
+                 scene_floor_deepen: bool = False,
+                 dialogue_cap: bool = False,
                  restrict_beat_ids: list[str] | None = None,
                  length: LengthSpec | None = None,
                  contract_fix: ContractFixSpec | None = None,
@@ -114,6 +120,8 @@ def begin_repair(metrics, beat_plan, calibration, *, clean_text, spans,
                          deepen_enabled=deepen_enabled, regenerate_enabled=regenerate_enabled,
                          force_deepen_ids=list(force_deepen_ids or []),
                          force_ending_rush=force_ending_rush,
+                         scene_floor_deepen=scene_floor_deepen,
+                         dialogue_cap=dialogue_cap,
                          restrict_beat_ids=list(restrict_beat_ids or []))
 
 
@@ -163,6 +171,7 @@ def _replay(state: RepairSession) -> RepairJob | SceneRepairResult:
                 clean_text=state.clean_text, spans=state.spans, length=state.length,
                 dispatch=dispatch, allowed_repeats=tuple(state.allowed_repeats),
                 checkpoint=lambda texts: setattr(state, "working_texts", texts),
+                retarget=lambda chars: setattr(state.length, "capped_chars", chars),
             )
         else:
             result = _repair_scene_impl(
@@ -175,6 +184,8 @@ def _replay(state: RepairSession) -> RepairJob | SceneRepairResult:
                 checkpoint=lambda texts: setattr(state, "working_texts", texts),
                 force_deepen_ids=state.force_deepen_ids,
                 force_ending_rush=state.force_ending_rush,
+                scene_floor_deepen=state.scene_floor_deepen,
+                dialogue_cap=state.dialogue_cap,
                 restrict_beat_ids=state.restrict_beat_ids,
                 allowed_repeats=tuple(state.allowed_repeats),
             )
@@ -228,22 +239,29 @@ def submit_result(state: RepairSession, *, job_id: str, model: str,
             rejection = "candidate changed Beat markers"
     if job.operation == "regenerate" and not parse_markers(candidate).clean_text.strip():
         rejection = "candidate is empty"
+    if not rejection and not error and job.operation not in {"seam", "condense"}:
+        beat = next(item for item in state.beat_plan.beats if item.id == beat_id)
+        if not preserves_dialogue(strip_generation_markers(candidate), beat.fixed_dialogue):
+            rejection = "FixedDialogueMismatch"
     if not rejection and not error:
         if job.operation == "deepen":
             others = tuple(text for key, text in state.working_texts.items() if key != beat_id)
             check = validate_expansion(state.working_texts[beat_id],
                 strip_generation_markers(candidate),
                 retention_threshold=_retention_threshold(state.calibration),
-                others=others, allowed_repeats=tuple(state.allowed_repeats))
+                others=others, allowed_repeats=tuple(state.allowed_repeats),
+                dialogue_turns_max=(next(beat.budget.dialogue_turns[1] for beat in state.beat_plan.beats
+                                         if beat.id == beat_id) if state.dialogue_cap else None))
             if not check.accepted:
                 rejection = check.reason
         elif job.operation == "tighten":
             if state.length is None:
                 rejection = "tighten requires a length adjustment session"
             else:
-                bounds = resolve_bounds(state.length.target, state.beat_plan)
+                target = state.length.effective_target()
+                bounds = resolve_bounds(target, state.beat_plan)
                 minimum = tighten_min_chars(beat_id, state.beat_plan, state.working_texts,
-                                            state.length.target, bounds)
+                                            target, bounds)
                 check = validate_tightening(state.working_texts[beat_id],
                     strip_generation_markers(candidate), min_chars=minimum)
                 if not check.accepted:
@@ -289,8 +307,12 @@ def _condense_rejection(state: RepairSession, job: RepairJob, candidate: str) ->
         return check.reason
     texts = dict(state.working_texts)
     texts[episode.beat_id] = splice(text, episode, candidate)
-    bounds = resolve_bounds(state.length.target, state.beat_plan)
-    if measured_chars(state.length.target, state.beat_plan, texts) < bounds.effective_lower:
+    beat = next(item for item in state.beat_plan.beats if item.id == episode.beat_id)
+    if not preserves_dialogue(texts[beat.id], beat.fixed_dialogue):
+        return "FixedDialogueMismatch"
+    target = state.length.effective_target()
+    bounds = resolve_bounds(target, state.beat_plan)
+    if measured_chars(target, state.beat_plan, texts) < bounds.effective_lower:
         return "condensing falls below the effective lower bound"
     if assembled_chars(state.beat_plan, texts) < bounds.scene_floor:
         return "condensing falls below the scene floor"

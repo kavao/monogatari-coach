@@ -96,6 +96,7 @@ python tools/image_provider_novel_tag_batch.py novels/<作品フォルダ> --dry
 ## いつ実行するか
 
 - Tag Mode で **全キャラ・全状況の初版**が揃った直後
+- 本編起草前の人物プレビュー（`character-preview`）でタグを起こした直後、および作者が採用した外見の変更を `character.md` へ残したあと
 - `character.md` または **外見に関する本文**を変えたあと
 - 画像の「別人感」が出たときの **原因切り分け**として再実行
 
@@ -105,4 +106,5 @@ python tools/image_provider_novel_tag_batch.py novels/<作品フォルダ> --dry
 - **画像フォルダ**: スキル **`novel-image-layout`**
 - **技法ルール**: **`_how_to/tag.md`**
 - **キャラ初版・`world_wear` 参照の必須範囲**: スキル **`manga-prompt-ir`**（「キャラクターIR・外見初版を新規に起こすとき」）
+- **本編起草前の人物プレビュー**: スキル **`character-preview`**
 - **小物・アクセサリータグ語彙**: `_how_to/world_wear.md` §11（眼鏡・リボン・ネクタイ・ネックレス・ピアスの色/形状タグ表）

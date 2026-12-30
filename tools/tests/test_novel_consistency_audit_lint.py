@@ -132,3 +132,10 @@ def test_cli_on_folder(tmp_path: Path, capsys) -> None:
     out = capsys.readouterr().out
     assert "[OK] " + NAME in out
     assert "consistency_20261001.md" not in out
+
+
+def test_post_revision_is_design_only():
+    assert not lint.lint_text(_doc().replace("起動: user", "起動: post_revision"), NAME).errors
+    result = lint.lint_text(_doc(scope="text").replace("起動: user", "起動: post_revision"),
+                            NAME.replace("design", "text"))
+    assert any("design 専用" in error for error in result.errors)

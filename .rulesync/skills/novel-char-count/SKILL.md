@@ -38,6 +38,17 @@ python tools/novel_char_count.py --all
 python tools/novel_char_count.py novels/NNN_作品/_novel_text/novel_text01.md
 ```
 
+原稿用紙換算（簡易: 実文字数 ÷ 1枚あたり文字数、既定 400字、小数第1位）も併記する場合:
+
+```bash
+python tools/novel_char_count.py --genko novels/NNN_作品タイトル
+python tools/novel_char_count.py --genko-chars 200 novels/NNN_作品タイトル
+```
+
+- `--genko` 未指定時の出力形式は変わらない。`--genko-chars N` は 1 以上の整数を受け付け、指定時は暗黙に `--genko` が有効になる。
+- 簡易換算は小数第1位で四捨五入表示される（例: `401` 字は `1.0枚`）。改行・見出し・Markdown 記号を含む実文字数ベースであり、20字×20行の厳密組版枚数ではない。
+- `count_chars()` の定義・戻り値（`int`）は変わらない。
+
 ## `_meta.md` の章別文字数表
 
 在庫一覧の正本は `_meta.md` I.1「章別文字数」。集計コマンドは本文を数えるだけなので、表の生成・照合は次を使う。`_meta.md` はこれらのコマンドでは書かない。
@@ -48,7 +59,8 @@ python tools/novel_meta_char_table.py check novels/NNN_作品タイトル
 ```
 
 - 表がある作品だけ `render` を intended_meta へ写す。表が無い作品には作らない。
-- `check` は表が無ければ終了コード 0。数字がずれれば 1。Gate A には繋がない。
+- `render` の出力には、合計行の下に原稿用紙換算の注記行（`- 原稿用紙換算（400字詰め簡易）: XX.X枚`）が付く。**表を作る・更新するときはこの注記行も一緒に写す**（標準。省かない）。
+- `check` は表が無ければ終了コード 0。数字がずれれば 1。注記行が無ければ WARN、注記の枚数がずれれば 1。注記の欠けも失敗にしたい点検では `--require-genko` を付ける。Gate A には繋がない。
 
 ## エージェント向け運用
 

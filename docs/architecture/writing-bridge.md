@@ -9,7 +9,7 @@
    - `第1章を執筆してください。`
    - `この場面をDeepenしてください。`
    - `当該場面を保存してください。`（METRON ON では省略できます）
-3. **Monogatari Coach が行うこと** — フラグを読み、経路を一つ選びます。ON なら、第1章の初稿や単一章の依頼でも、契約と Beat を先に置いて `prepare` → 候補の `receive` / `inspect` に進みます。`_novel_text` へ直接書いてから測る流れにはしません。CHRONOS ON では inspect の前に observations を書きます。初稿は指示目標以上を1回で狙います（助言。未達でも床到達なら保存を止めません）。シーン床に届いていれば修復を始めず、`--allow-publish` の run で `publish --dry-run` のあと `publish` まで進みます。未作成または空の正本には selector を付けません。床未達のとき、または「この場面をDeepen」と明示したときだけ `repair-*` します。修復を始めたら、今の CLI ではジョブを完走してから保存します。止めたいときはその旨を書いてください。保存のあと `_meta.md` のストーリー反映は別スキルです。場面に CHRONOS イベントが無い場合は、反映のあとに「未登録」と報告し、次回タスクへ登録を追記します（章の次回タスクは消しません）。
+3. **Monogatari Coach が行うこと** — フラグを読み、経路を一つ選びます。ON なら、第1章の初稿や単一章の依頼でも、契約と Beat を先に置いて `prepare` → 候補の `receive` / `inspect` に進みます。`_novel_text` へ直接書いてから測る流れにはしません。CHRONOS ON では inspect の前に observations を書きます。初稿は指示目標以上を1回で狙います（助言。未達でも保存は止めません）。必須修復も自動修復の対象も無ければ、床に届かなくても修復を始めず（その分は「清書待ち」として記録されます）、`--allow-publish` の run で `publish --dry-run` のあと `publish` まで進みます。未作成または空の正本には selector を付けません。必須修復か自動修復の対象が残るとき、または「この場面をDeepen」と明示したときだけ `repair-*` します。修復を始めたら、今の CLI ではジョブを完走してから保存します。止めたいときはその旨を書いてください。保存のあと `_meta.md` のストーリー反映は別スキルです。場面に CHRONOS イベントが無い場合は、反映のあとに「未登録」と報告し、次回タスクへ登録を追記します（章の次回タスクは消しません）。
 4. **ユーザーが確認できるもの** — `_work/writing/<scene>/<run>/`（以前の作品は `_writing/<scene>/<run>/`）の `report.json`、`jobs/` のプロンプト、`_work/metron/<scene>/` の計測、反映後の `_novel_text` と `_novel_text_backup`。（以前から `_metron/` に場面がある作品では、その場面は `_metron/` のまま使います。場面の置き場は `uv run python tools/work_paths.py resolve novels/NNN_作品名 metron <場面ID>` で確かめられます）
 
 清書（rewrite.md）は従来どおり別手順です。明示した `metron_cli.py` / `chronos_cli.py` はフラグ OFF でも拒否しません。
@@ -26,6 +26,10 @@
 
 `prepare` が書く `context.md` には、シーンと Beat の検査下限と、床以上の指示目標が並びます。指示目標は助言であり、未達だけでは検査を `TooShort` にしません。この表示は新しい `prepare` から有効です。既存 run の古い `instruction_chars` は現行の倍率ではありません。
 
+作品の創作技法契約の selected 葉に、見出しの直後へ `context_usage:` と書いた節があるときは、その節の使い方段落を `context.md` に載せます。字下げした例の辞書は載せません。該当する節が無い作品では、この欄は出ません。
+
+ジャンル葉の `### 起草での芯` の節は、ほかの使い方段落と分けて「ジャンルの芯」として載せます。`beats.yaml` の Beat に `core`（芯の項の名前の並び）があると、その Beat の行に「芯: 見せ場・驚き」と出ます。`core: []` は「芯: 使わない」、欄が無い Beat は表示なしで、書き手が各行の場面で選びます。ローカルの書き手（`novel_beat_draft.py`）には、Beat ごとに `core` の行と、芯の使い方・避けることの行だけを渡します。
+
 ## 速度のための運用（2026-09-12）
 
 この節を読むと、計測の効果は残したまま、第13〜15章で時間がかかった手渡しを避けて章執筆できます。床到達後の止め方と明示 Deepen は CLI で固定されています。
@@ -34,7 +38,7 @@
 
 1. METRON ON なら、最初から契約・Beat・マーカー付き初稿で進めます。CHRONOS だけ先に保存してから測り直す手順にはしません。
 2. 初稿は `context.md` の指示目標以上を1回で狙います（床 4,000 字なら目標 5,600 字が既定。助言であり、未達だけでは止めません）。床ちょうどは狙いません。
-3. 初回の検査でシーン床に届き、必須修復も無ければ、修復を始めません。Beat ごとの字数目安や末尾密度の指摘は残して、保存へ進みます。必須修復（打切り・Beat 欠落など）が残るときは床到達後でも修復を始めます。
+3. 初回の検査で必須修復も自動修復の対象（計画の段落・会話の下限を割った Beat など）も無ければ、床に届かなくても修復を始めません。床に届かない分は `report.json` に「清書待ち」（`length_status: refine_pending`）として残り、Beat ごとの字数目安や末尾密度の指摘も残して保存へ進みます。分量は清書の段で判定します。必須修復（打切り・Beat 欠落など）や自動修復の対象が残るときは修復を始めます。
 4. 途中の job を捨てて止めるときは `repair-finish` を使います。`--reason floor_met` は床到達時、`author_stop` は必須が無ければ床未達でも止められます。生成が途中で切れたときや、これ以上直せる箇所が無いときも、`repair-next` のあとに `author_stop` で証跡を残せます。発行済みジョブの記録ファイルが消えているときは止めます。
 5. 指定した Beat だけを Deepen するときは `--intent explicit_deepen --scope beats --beat-ids` です。指定していない Beat は直しません。生成が途中で切れて修復ジョブを出せないときは `escalated` になり、新しい `prepare` に切り替えます。
 6. 全文の書き直しは、修復開始前なら同じ起草 run へ受け直し、開始後なら新しい `prepare` に切り替えます。
@@ -97,7 +101,7 @@ C1 の引用座標を手計算する代わりに、正規化本文から一意�
 python tools/writing_bridge_cli.py locate-quote novels/NNN_作品名 --scene-id ch01-001 --run-id run-0001 --quote "旅行用の上着"
 ```
 
-`repair: completed` は修復の試行が終了した意味です。適格な追加候補が無くシーン床に届かないとき、または生成打切りのように job を出せない必須が残るときは `repair: escalated` になります。その稿は同じ run へ受け直さず、新しい `prepare` に切り替えます。必須修復も追加候補も無いときは、初回の `repair-next` から `pending` は空で、結合校正の job も出しません。どちらも METRON・C1 の成功や本文保存を意味しません。このあと新しい稿でやり直すときは、同じ run へ `receive` せず、新しい `prepare` の run を切ります。旧 run の observations や metrics は本文ハッシュが一致するときだけ `--from-run` で流用できます。`text_save` は `skipped` のままです。残る指摘は `report.json`、棄却・生成失敗・意味レビューは `repair_history` と `repair_state.json` で確認できます。修復の途中で C1 根拠がまだ無いときは、`status` に未記録として残りますがコマンドは失敗しません。完了後に根拠が無いときは従来どおり止まります。`status` と `report.md` は required（`BeatMissing` / 打切り）と advisory（`TooShort` / `BeatThin` / `EndingRush`）を分けます。「床到達・必須なし → 保存へ」は、床到達・必須なしに加え、検査の blocking がなく、C1 が成功しているか対象外（`skipped`）で、修復が進行中でないときだけ出ます。C1 未確認や Deepen の修復中には出しません。そのとき `metron_auto_repair: none` です。`metron: findings` だけでは修復を始めません。同じ受領候補を再度 `inspect` しても、計測ファイルの版は増えません。
+`repair: completed` は修復の試行が終了した意味です。適格な追加候補が無くシーン床に届かないとき、または生成打切りのように job を出せない必須が残るときは `repair: escalated` になります。その稿は同じ run へ受け直さず、新しい `prepare` に切り替えます。必須修復も追加候補も無いときは、初回の `repair-next` から `pending` は空で、結合校正の job も出しません。どちらも METRON・C1 の成功や本文保存を意味しません。このあと新しい稿でやり直すときは、同じ run へ `receive` せず、新しい `prepare` の run を切ります。旧 run の observations や metrics は本文ハッシュが一致するときだけ `--from-run` で流用できます。`text_save` は `skipped` のままです。残る指摘は `report.json`、棄却・生成失敗・意味レビューは `repair_history` と `repair_state.json` で確認できます。修復の途中で C1 根拠がまだ無いときは、`status` に未記録として残りますがコマンドは失敗しません。完了後に根拠が無いときは従来どおり止まります。`status` と `report.md` は required（`BeatMissing` / 打切り）と advisory（`TooShort` / `BeatThin` / `EndingRush`）を分けます。「必須なし → 保存へ」は、必須の指摘が無いことに加え（床に届かなくても出ます。その分は「清書待ち」です）、検査の blocking がなく、C1 が成功しているか対象外（`skipped`）で、修復が進行中でないときだけ出ます。C1 未確認や Deepen の修復中には出しません。そのとき `metron_auto_repair: none` です。`metron: findings` だけでは修復を始めません。同じ受領候補を再度 `inspect` しても、計測ファイルの版は増えません。
 
 ## 本文正本への反映
 
@@ -125,7 +129,7 @@ python tools/writing_bridge_cli.py receive novels/NNN_作品名 --scene-id ch01-
 python tools/writing_bridge_cli.py inspect novels/NNN_作品名 --scene-id ch01-001 --run-id run-0001 --observations path/to/observations.json
 ```
 
-`inspect` のあと、`_work/writing/ch01-001/run-0001/report.json`（以前の作品は `_writing/ch01-001/run-0001/report.json`）でシーン床への到達と必須修復の有無を確認できます。届いていればレシピ1へ進み、同じ候補を保存用 run で受け直します。レシピ1の `--from-run run-0001` は、この起草 run を指します。床未達や必須修復が残るときは、起草 run のまま修復（`repair-*`）へ進みます。
+`inspect` のあと、`_work/writing/ch01-001/run-0001/report.json`（以前の作品は `_writing/ch01-001/run-0001/report.json`）で必須修復と自動修復の対象の有無、分量の状態（`length_status`）を確認できます。どちらも無ければ、床に届かなくてもレシピ1へ進み、同じ候補を保存用 run で受け直します。レシピ1の `--from-run run-0001` は、この起草 run を指します。必須修復や自動修復の対象が残るときは、起草 run のまま修復（`repair-*`）へ進みます。報告の次手には「自動修復の対象あり → 先に repair-begin（auto）で直す」と出ます。同じ run で修復を試し終えた稿は、対象が残っていても「必須なし → 保存へ」に戻ります。
 
 ```powershell
 # レシピ1: 未作成または空の正本。selector なし。
@@ -157,6 +161,10 @@ python tools/writing_bridge_cli.py publish novels/NNN_作品名 --scene-id ch01-
 
 実行後、Monogatari Coach は Beat / fact マーカーを除いた本文を `_novel_text` へ書きます。マーカー行のあいだに残った連続空行は、段落1つ分（空行1つ）まで畳みます。対象外の場面は残します。既存ファイルは `<元ファイル名>_vNNN.md` で退避します。`FINAL.md` は作りません。採用したマーカー稿は `_work/metron/<scene>/adopted.<run_id>.md` に残ります。見出しだけの stub を先に正本へ置くと `STALE_EVIDENCE` になりえます。
 
+METRON ON の作品では、Beat の印（`<!--beat:ID-->`）の無い稿を受け取ると、検査で全部の Beat が欠落に見えてしまいます。そのため `receive` は印の無い稿を受け取らずに止め、本文が同じ印つきの稿が場面の記録に残っていれば、そのファイル名を表示します。後追い計測では、表示された稿を渡し直してください。
+
+保存の前に、Monogatari Coach は METRON の必須（Beat の欠落・生成の打ち切り・Beat の対応の崩れ）が残っていないかを確かめます。残っていれば正本へ書かずに止まります。このときは `publish_state.json` を作らないので、直した候補を同じ run で受け直して保存できます。床に届かないだけでは止まりません。
+
 保存直後に同じ run で再計測します。`report.json` の `text_save` は `success`、`target_text_sha256` は保存本文です。METRON と C1 は採用した場面稿で測り、保存ファイルとハッシュが違うときは findings に残します。文字数と句読点ゲートも findings に記録します。句読点の失敗で本文は戻しません。`_meta.md` のストーリー反映と rewrite 清書は既存スキルの手順です。同じターンで `_novel_text` の手編集と `publish` は重ねません。
 
 ```mermaid
@@ -165,9 +173,9 @@ flowchart TD
     Flags -->|OFF| Direct[_novel_textを直接更新]
     Flags -->|ON| Prepare[prepare]
     Prepare --> Receive[receiveとinspect]
-    Receive --> Floor{シーン床到達}
-    Floor -->|いいえ、必須修復、またはDeepen明示| Jobs[repair-beginからsubmit]
-    Floor -->|はい| MetronPub{METRON ONかつ止めなし}
+    Receive --> Floor{必須修復か自動修復の対象}
+    Floor -->|あり、またはDeepen明示| Jobs[repair-beginからsubmit]
+    Floor -->|なし（床未達でも）| MetronPub{METRON ONかつ止めなし}
     Jobs --> MetronPub
     MetronPub -->|はい| Publish[allow-publish runで publish]
     MetronPub -->|いいえ| Report[report.jsonを確認]
@@ -189,9 +197,9 @@ Monogatari Coach は次の順に進めます。
 
 1. `prepare --request-kind refine` の run で今の本文を `receive` → `inspect` する。
 2. 当該場面に CHRONOS イベントがあれば、`canon-precheck` のイベント一覧と本文を Monogatari Coach が照合し、`--by agent` で記録する。ユーザーには尋ねない。食い違いの疑いがあるときだけ、始める前に相談する。イベントが無い場面では照合を省き、調整前の本文をそのまま基準にする。
-3. `repair-begin --intent length --finish-target N` で始める。ユーザーの字数 N は、清書後の仕上がり目標として扱う。清書で削る分の余地（既定 +8%）を足した字数を増量の目標にし、許容帯（既定は目標の ±3%）を決める。許容帯の上限が場面の下限（床）より小さい指定は `LENGTH_CONFIG` で止まる。すでに許容帯に入っていれば `REPAIR_NOT_NEEDED` で止まる。増量の目標（余地込み）に対して本文が10%以上足りないときは、Deepen を始めず `DESIGN_DENSITY` で止まる（`repair_state.json` は作らない）。足す子エピソードを提案し、承認後に設計書と `_work/metron/<scene_id>/episodes.yaml`（`span_pending: true`）へ足してから加筆する。欠落 Beat があるときは止めずに先に埋め、埋めたあとの字数でもう一度不足率を見る。まだ10%以上足りなければ、Deepen へ進まず `DESIGN_DENSITY` で `escalated` になる。
+3. `repair-begin --intent length --finish-target N` で始める。ユーザーの字数 N は、清書後の仕上がり目標として扱う。清書で削る分の余地（既定 +8%）を足した字数を増量の目標にし、許容帯（既定は目標の ±3%）を決める。許容帯の上限が場面の下限（床）より小さい指定は `LENGTH_CONFIG` で止まる。すでに許容帯に入っていれば `REPAIR_NOT_NEEDED` で止まる。今の字数 × 1.15 まで増やしても許容帯の下限（仕上がり目標 × 0.85 と床 × 0.9 の大きい方）に届かないときは、Deepen を始めず `DESIGN_DENSITY` で止まる（`repair_state.json` は作らない）。届くときは、作業目標を「仕上がり目標 × 1.08 と今の字数 × 1.15 の小さい方」に抑える（`LENGTH_TARGET_CAPPED`）。足す子エピソードを提案し、承認後に設計書と `_work/metron/<scene_id>/episodes.yaml`（`span_pending: true`）へ足してから加筆する。欠落 Beat があるときは、始める時点では判定も上限もかけずに先に埋める（欠落した Beat はほぼ空なので、埋める前の字数では届くかどうかを決められない）。埋めたあとの字数で同じ規則を当て直し、届かなければ Deepen へ進まず `DESIGN_DENSITY` で `escalated` になる。届けば、埋めたあとの字数 × 1.15 で作業目標を抑えて深める。
 4. `repair-next` が出す1件ずつのジョブに候補を作る。足りないときは増量（`deepen`）、超えているときは引き締め（`tighten`）だけを出し、増量と減量を往復しない。増量で上限を超えたときに限り、引き締めで戻す。
-5. 増量と欠落 Beat の埋めは、機械検査（元文残存率・同義反復・短縮の棄却など）を通れば採用する。ユーザーに JOB ごとの「採用／否認」を尋ねない。差分は `canon_review.json` に証跡として残り、`length-review` でいつでも見られる。引き締めと収束は、消えた文をユーザーに見せ、出来事の欠落が無いと確認できたものだけを `--canon-authorization` 付きで採用する。欠落 Beat があっても開始でき、調整の最初に埋める。
+5. 増量と欠落 Beat の埋めは、機械検査（元文残存率・同義反復・短縮の棄却など）を通れば採用する。`length-review` と `repair-submit` は、候補で新しく出た書き手の崩れ（作業指示の語の漏れ、Beat の意図の文の写し、同じ文の二重書き、地の文の敬称、三人称の作品での地の文の一人称）を「書き手の崩れ（読む前の目印）」「WRITER_SLIPS」として出す。採否には使わない目印で、意味の確認（出来事・視点・結末・状態）は作業者が読んで行う。規定量調整の中の欠落 Beat の埋めでは、新規事実の指示を出さず、Beat の意図にある出来事だけを書かせる。ユーザーに JOB ごとの「採用／否認」を尋ねない。差分は `canon_review.json` に証跡として残り、`length-review` でいつでも見られる。引き締めと収束は、消えた文をユーザーに見せ、出来事の欠落が無いと確認できたものだけを `--canon-authorization` 付きで採用する。欠落 Beat があっても開始でき、調整の最初に埋める。
 6. 許容帯に入れば `repair: completed` になる。出力された作業稿（Beat マーカー付き）を続けて清書し（`rewrite.md`。床を割らないところで止める。仕上がり目標との数%（5%以内）の差は合わせ直さない）、`repair-summary --refined <清書稿>` で（清書稿は Beat の順序・Beat の間・章見出しなど Beat の外を作業稿のまま保つこと。変わっていれば `RANGE_MISMATCH` で受け付けない。Beat 指定の調整では、対象 Beat の仕上がりと床を、場面全体の床とは別に確かめる）、調整前 → 増量後 → 清書後の字数、清書で消えた文、場面内で3回以上に増えた語句の推移を含めて報告する。主要な変化（字数の前後、採用した JOB、新しい文と消えた文、順序が変わった文、補助の印、イベント照合の根拠、場面契約の終了状態と次章の書き出し）を一度だけ見せ、「この内容で保存してよいか」を尋ねる。ユーザーへの確認はこの1回だけで、返答は `repair-summary --accept --authorization` で記録する。そのあと保存用の新しい run で `publish` する。試行回数の上限（既定3回。却下した候補も数える）に達したときや、届かないときは `repair: escalated` で止まり、不足・超過の字数を `LENGTH_MAX_PASSES` / `LENGTH_ESCALATE_ADD`（出来事を足す加筆の提案）/ `LENGTH_ESCALATE_REVISE`（畳む・削る改稿の提案）として報告する。加筆・改稿は承認を得てから別の作業として行う。`repair-finish` で途中で止めた場合も、許容帯に入っていなければ `escalated` になる。
 
 字数は Beat 本文の合計で数えます（Beat の外にある章見出しなどは含みません）。ユーザーが確認できるのは、run の `repair_state.json`（状態と報告）、`canon_review.json`（照合と候補ごとの確認の記録）、`jobs/` のジョブです。

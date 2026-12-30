@@ -597,6 +597,9 @@ def check_character_file(
     heading_required_pattern = str(fmt.get("heading_required_pattern") or r"^# 登場人物")
     character_heading_pattern = str(fmt.get("character_heading_pattern") or r"^.+（.+）$")
     skip_headings = [str(x) for x in (fmt.get("skip_headings") or [])]
+    pairs = config.get("pair_section")
+    if pairs:
+        skip_headings.append(pairs["heading"])
     table_policy = str(fmt.get("table_policy") or "warn").lower()
     if strict and table_policy == "warn":
         table_policy = "error"
@@ -643,6 +646,11 @@ def check_character_file(
             skip_headings=skip_headings,
         )
         issues.extend(split_issues)
+        if pairs and profile == "plan":
+            from character_pairs import check_pairs
+
+            for message in check_pairs(text, [s.heading for s in sections], pairs):
+                issues.append(Issue("WARN", message, pairs["heading"]))
         if not sections:
             issues.append(Issue("ERROR", f"キャラクター見出しが見つかりません（pattern: {character_heading_pattern}）"))
 

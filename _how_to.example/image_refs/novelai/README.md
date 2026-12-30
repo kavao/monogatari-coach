@@ -1,4 +1,8 @@
-# NovelAI Vibe / ポーション（横断・ユーザ既定）
+# NovelAI の共通参照素材
+
+V5 の精密参照用画像は [precise/ の配置案内](precise/README.md) に沿って、絵柄・人物・衣装に分けて置きます。ポーション用ファイルは従来どおりこの階層に置きます。
+
+## Vibe / ポーション（横断・ユーザ既定）
 
 **`_how_to/image_refs/novelai/`** に、複数作品で共通して使う NovelAI の Vibe Transfer 用ファイル（`.naiv4vibe` / `.naiv4vibebundle`）を置く。
 

@@ -24,6 +24,9 @@ def test_new_defaults_record_unanswered_on_and_prepare_layers(tmp_path: Path) ->
     config = (work / "config.md").read_text(encoding="utf-8")
     assert "METRON=未応答・既定 ON" in config
     assert "CHRONOS=休止中・既定 OFF" in config
+    assert "CHARACTER_PREVIEW=未応答・既定 OFF" in config
+    assert "| CHARACTER_PREVIEW | OFF |" in config
+    assert "CHARACTER_PREVIEW_SCOPE" not in config
     flags = load_inspection_flags(work / "config.md")
     assert flags.metron is InspectionFlag.ON
     assert flags.chronos is InspectionFlag.OFF
@@ -95,3 +98,13 @@ def test_config_directory_is_rejected(tmp_path: Path) -> None:
 
     with pytest.raises(InspectionBootstrapError, match="not a file"):
         create_initial_config(work, 4, "壊れた")
+
+
+def test_preview_off_with_scope_is_rejected(tmp_path: Path) -> None:
+    work = tmp_path / "006_矛盾"
+    work.mkdir()
+    with pytest.raises(InspectionBootstrapError, match="CHARACTER_PREVIEW_SCOPE"):
+        initialize_new_layers(
+            work, 6, "矛盾", character_preview="OFF", character_preview_scope="MAIN"
+        )
+    assert not (work / "config.md").exists()

@@ -1,0 +1,9 @@
+#!/bin/sh
+# push するコミットを、CI と同じ条件で型検査する。
+# 有効化: git config core.hooksPath .githooks
+# 一度だけ飛ばす: git push --no-verify
+if ! command -v uv >/dev/null 2>&1; then
+  echo "pre-push: uv が見つからないため、検査できません。push を止めます。" >&2
+  exit 1
+fi
+exec uv run --no-sync python tools/ci_local_check.py --pre-push

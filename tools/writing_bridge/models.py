@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any
+from typing import Any, Literal
 
 from re import fullmatch
 
@@ -36,6 +36,8 @@ class RequestKind(str, Enum):
     APPEND = "append"
     LOCAL_EXPAND = "local_expand"
     REFINE = "refine"
+    # 章末ステータスのブロックだけを更新する（CHAPTER_STATUS。writing_bridge/status_block.py）。
+    STATUS_BLOCK = "status_block"
 
 
 class StateAt(str, Enum):
@@ -210,6 +212,11 @@ class ContextDocument(StrictModel):
     forbidden: list[str] = Field(default_factory=list)
     instruction_chars: int | None = None
     chars_floor: int | None = None
+    craft_notes: list[str] = Field(default_factory=list)
+    watchlist_notes: list[str] = Field(default_factory=list)
+    core_lines: list[dict[str, str]] = Field(default_factory=list)
+    # 見せ方軸の口語の方針（_meta.md の「執筆方針への訳」。軸の ID は載せない。追加 P4）
+    showing_policy: list[str] = Field(default_factory=list)
     states: list[dict[str, Any]] = Field(default_factory=list)
     unresolved: list[dict[str, Any]] = Field(default_factory=list)
     prose_start_end: dict[str, Any] | None = None
@@ -276,6 +283,7 @@ class ReportDocument(StrictModel):
     repair_history: list[dict[str, Any]] = Field(default_factory=list)
     open_issues: list[dict[str, Any]] = Field(default_factory=list)
     next_action: str | None = None
+    length_status: Literal["ok", "reported", "refine_pending"] | None = None
 
     @field_validator("schema_version")
     @classmethod

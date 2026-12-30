@@ -31,7 +31,9 @@ import inspection_flags as iflags  # noqa: E402
 
 
 # overview.md「小説ファイル」に基づく執筆開始前の必須（本文ファイルは未作成でもよい）
-# _meta.yaml は画像生成・ポーション運用でのみ必須（--require-meta-yaml で有効化）
+# _meta.yaml は画像生成・ポーション運用でのみ必須（--require-meta-yaml で有効化）。
+# 通常検査は「なし」表示のみ。現行化診断（novel_migration_audit）では不足。
+# 分岐・現行化の補完は novel_scaffold.py --meta-only（--bootstrap はディレクトリも作る）。
 DEFAULT_REQUIRED_FILES = (
     "proposal.md",
     "design_specification.md",
@@ -124,7 +126,7 @@ _RE_NOVEL_TEXT = re.compile(r"^novel_text(\d+)(?:_(\d+))?\.md$")
 _RE_SCHEDULE_HEADING = re.compile(r"^#{1,6}\s*.*執筆スケジュール")
 _RE_SCHEDULE_LINE = re.compile(r"第(\d+)章[^：:\n]*[：:]\s*(.+?)\s*$")
 _RE_SUBPART_KEYWORD = re.compile(r"(前半|後半|項|分割|_1|_2|_3)")
-_STATUS_NOT_STARTED = ("未着手", "未定", "予定")
+_STATUS_NOT_STARTED = ("未着手", "未定", "予定", "未執筆")
 
 
 def _novel_text_files(work: Path) -> list[Path]:
@@ -471,6 +473,131 @@ def _check_inspection_layers(work: Path) -> dict[str, Any]:
     }
 
 
+def _check_chapter_status(work: Path) -> dict[str, Any]:
+    """章末ステータス（CHAPTER_STATUS）の設定と本文のブロックを確かめる。
+
+    設定エラーは NG。印の壊れ・値と食い違うブロックは WARN。印のない旧形式の章末ブロックは INFO。
+    正本は workflow-specification「章末ステータスの表示（CHAPTER_STATUS）」。
+    """
+
+    import chapter_status as cs
+
+    result: dict[str, Any] = {"ok": True, "warnings": [], "infos": []}
+    try:
+        config = cs.load_chapter_status(work / "config.md")
+    except cs.ChapterStatusConfigError as error:
+        result.update(ok=False, error=str(error))
+        return result
+    result["mode"] = config.mode.value
+    result["style"] = config.style
+    result["explicit"] = bool(config.explicit)
+    legacy: list[str] = []
+    for path in _novel_text_files(work):
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            continue
+        scan = cs.scan(text)
+        for error in scan.errors:
+            result["warnings"].append(f"章末ステータスの印: {path.name}: {error}")
+        if scan.blocks and config.mode is not cs.ChapterStatusMode.TEXT:
+            result["warnings"].append(
+                f"章末ステータス: CHAPTER_STATUS={config.mode.value} ですが {path.name} に章末ブロックがあります"
+            )
+        for line in cs.find_legacy_blocks(text):
+            legacy.append(f"{path.name}:{line}")
+    if config.mode is cs.ChapterStatusMode.TEXT and not (work / cs.STATUS_DISPLAY_NAME).is_file():
+        result["warnings"].append(
+            f"章末ステータス: CHAPTER_STATUS=TEXT ですが {cs.STATUS_DISPLAY_NAME} がありません"
+            "（tools/novel_status_display.py init で作る）"
+        )
+    result["legacy"] = legacy
+    if legacy and config.mode is not cs.ChapterStatusMode.TEXT:
+        result["infos"].append(
+            "旧形式の章末ブロック（印なし）: "
+            + "、".join(legacy)
+            + "。本文に残すなら config.md に CHAPTER_STATUS | TEXT と CHAPTER_STATUS_STYLE | experience_log"
+            " などを足し、作者の指示で印を付け直す。残さないなら設計へ移す（本文は自動で書き換えない）"
+        )
+    return result
+
+
+def _check_meta_form(work: Path, *, new_work: bool) -> dict[str, Any]:
+    """`_meta.md` の形（計画 _workingspace/plans/20261129_meta-scaffold-gate.md）。書かない。
+
+    - 新規起こしの Gate A（``new_work``）と、config.md に ``| META_FORM | REQUIRED |`` の印がある作品では、
+      形が ``new`` でない・見出し（節と部）が重複している・読めないときに止める。
+    - 新規起こしで形が通り、まだ印が無ければ ``mark_pending`` を立てる。印を書くのは、Gate A 全体の
+      合否が決まったあと（``check_novel_project`` の最後）で、全体が通ったときだけ。
+    - 印の無い既存作品は止めない（形が new でない・読めないときに INFO だけ）。
+    """
+    import novel_meta_check as nmc
+
+    result: dict[str, Any] = {
+        "required": False, "marked": False, "mark_pending": False, "form": None, "issues": [], "infos": []
+    }
+    parsed = nca.parse_folder_name(work.name)
+    if new_work and parsed is not None and parsed.branch:
+        result["issues"].append("_meta.md の形: 改訂枝は新規起こしではない（--new-work を付けない）")
+        return result
+    try:
+        marked = nmc.read_meta_form(work / "config.md")
+    except nmc.MetaError as error:
+        result["issues"].append(f"_meta.md の形: {error}")
+        return result
+    except (OSError, UnicodeError) as error:
+        # config.md が読めないと印の有無が分からない。新規起こしなら止め、ほかは従来どおり止めない
+        message = f"_meta.md の形: config.md を読めず新規作品の印を確かめられない（{error}）"
+        (result["issues"] if new_work else result["infos"]).append(message)
+        return result
+    result["marked"] = marked
+    required = new_work or marked
+    result["required"] = required
+    meta = work / "_meta.md"
+    if not meta.exists():
+        # 有無は必須ファイルの確認が報告する。ファイルでないときは下の読み込みで「読めない」として扱う
+        return result
+    try:
+        text = meta.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
+    except (OSError, UnicodeError) as error:
+        message = f"_meta.md を UTF-8 で読めない（{error}）"
+        (result["issues"] if required else result["infos"]).append(message)
+        return result
+    result["form"] = nmc.check_text(text).form
+    issues = nmc.form_issues(text)
+    if required:
+        for issue in issues:
+            result["issues"].append(
+                f"{issue}（新規作品の確認。直し方: uv run python tools/novel_meta_check.py migrate "
+                f"{work.as_posix()} --dry-run）"
+            )
+        if not issues and new_work and not marked:
+            result["mark_pending"] = True
+    elif issues:
+        result["infos"].append(
+            f"{issues[0]}。新しい形へ移すときは tools/novel_work_migrate.py --advise edit の勧めに従う"
+        )
+    return result
+
+
+def _apply_meta_form_mark(work: Path, out: dict[str, Any]) -> None:
+    """Gate A 全体が通ったときだけ新規作品の印を付ける。通らなければ config.md を変えない。"""
+    import novel_meta_check as nmc
+
+    meta_form = out["optional"].get("meta_form") or {}
+    if not meta_form.get("mark_pending") or not out["ok"]:
+        return
+    try:
+        nmc.mark_meta_form(work)
+    except (nmc.MetaError, OSError, UnicodeError) as error:
+        out["ok"] = False
+        out["issues"].append(f"_meta.md の形: 新規作品の印を付けられない（{error}）")
+        return
+    meta_form["marked"] = True
+    meta_form["mark_pending"] = False
+    out["infos"].append("config.md に新規作品の印（| META_FORM | REQUIRED |）を付けた")
+
+
 def check_novel_project(
     work: Path,
     *,
@@ -490,6 +617,7 @@ def check_novel_project(
     strict_story_sync: bool = False,
     check_inspection_layers: bool = False,
     check_layout: bool = False,
+    new_work: bool = False,
 ) -> dict[str, Any]:
     work = work.resolve()
     out: dict[str, Any] = {
@@ -501,6 +629,7 @@ def check_novel_project(
         "optional": {},
         "issues": [],
         "warnings": [],
+        "infos": [],
     }
 
     if not work.is_dir():
@@ -689,6 +818,21 @@ def check_novel_project(
         if pending:
             out["warnings"].append("中断した移行: " + "、".join(pending) + "（tools/novel_work_migrate.py --recover）")
 
+    meta_form_result = _check_meta_form(work, new_work=new_work)
+    out["optional"]["meta_form"] = meta_form_result
+    if meta_form_result["issues"]:
+        out["ok"] = False
+        out["issues"].extend(meta_form_result["issues"])
+    out["infos"].extend(meta_form_result["infos"])
+
+    chapter_status_result = _check_chapter_status(work)
+    out["optional"]["chapter_status"] = chapter_status_result
+    if not chapter_status_result["ok"]:
+        out["ok"] = False
+        out["issues"].append(f"章末ステータス設定: {chapter_status_result.get('error')}")
+    out["warnings"].extend(chapter_status_result.get("warnings") or [])
+    out["infos"].extend(chapter_status_result.get("infos") or [])
+
     if check_inspection_layers:
         inspection_result = _check_inspection_layers(work)
         out["optional"]["inspection_layers"] = inspection_result
@@ -700,6 +844,7 @@ def check_novel_project(
         else:
             out["warnings"].extend(inspection_result.get("warnings") or [])
 
+    _apply_meta_form_mark(work, out)
     return out
 
 
@@ -819,6 +964,14 @@ def main(argv: list[str] | None = None) -> int:
         help="config.md の METRON / CHRONOS / AUDIT_LOG フラグと保存先を確認する（欠落は WARN）",
     )
     p.add_argument(
+        "--new-work",
+        action="store_true",
+        help=(
+            "新規起こしの Gate A として確かめる。_meta.md の形が new でない・見出しが重複していれば NG。"
+            "通ったら config.md に | META_FORM | REQUIRED | の印を付ける（以後は毎回確かめる）"
+        ),
+    )
+    p.add_argument(
         "--bootstrap",
         action="store_true",
         help="_meta.yaml / _novel_text / _reader / references/novelai を不足分だけ作成してからチェック",
@@ -864,6 +1017,14 @@ def main(argv: list[str] | None = None) -> int:
                     file=sys.stderr,
                 )
                 return 2
+            new_parsed = nca.parse_folder_name(work.name)
+            if was_absent and new_parsed is not None and new_parsed.branch:
+                print(
+                    "error: 改訂枝は --bootstrap で新規に起こしません。"
+                    "元から tools/novel_branch.py fork --from <元フォルダ> で分岐してください（既定で dry-run）",
+                    file=sys.stderr,
+                )
+                return 2
             if was_absent:
                 try:
                     work.mkdir(parents=True, exist_ok=False)
@@ -873,9 +1034,10 @@ def main(argv: list[str] | None = None) -> int:
             for rel, status in bootstrap_novel(work, scaffold_root()):
                 print(f"  {rel}: {status}")
             if was_absent:
-                code = nca.parse_folder_code(work.name)
-                assert code is not None
-                title = work.name.split("_", 1)[1]
+                parsed_new = nca.parse_folder_name(work.name)
+                assert parsed_new is not None
+                code = parsed_new.code
+                title = parsed_new.title
                 for rel, status in initialize_new_layers(
                     work,
                     code,
@@ -884,6 +1046,14 @@ def main(argv: list[str] | None = None) -> int:
                     chronos=args.chronos,
                 ):
                     print(f"  {rel}: {status}")
+                from novel_meta_check import MetaError, create_initial_meta
+
+                try:
+                    meta_path, meta_status = create_initial_meta(work)
+                except MetaError as e:
+                    print(f"error: _meta.md の作成失敗: {e}", file=sys.stderr)
+                    return 2
+                print(f"  {meta_path.name}: {meta_status}")
         except FileNotFoundError as e:
             print(f"error: {e}", file=sys.stderr)
             return 2
@@ -917,6 +1087,7 @@ def main(argv: list[str] | None = None) -> int:
         strict_story_sync=args.strict_story_sync,
         check_inspection_layers=args.check_inspection_layers,
         check_layout=args.check_layout,
+        new_work=args.new_work,
     )
 
     if args.check_image_layout:
@@ -964,7 +1135,11 @@ def main(argv: list[str] | None = None) -> int:
     opt = result.get("optional") or {}
     print("  任意（参考）:")
     if not args.require_meta_yaml:
-        meta_yaml_label = "あり" if opt.get("meta_yaml_exists") else "なし（画像生成時は --bootstrap または手動作成）"
+        meta_yaml_label = (
+            "あり"
+            if opt.get("meta_yaml_exists")
+            else "なし（現行化・分岐は novel_scaffold.py --meta-only。画像生成時は --bootstrap も可）"
+        )
         print(f"    _meta.yaml: {meta_yaml_label}")
     print(f"    tag/*.md: {opt.get('tag_md_count', 0)} 件")
     if opt.get("tag_romaji_dirs_missing"):
@@ -1067,10 +1242,21 @@ def main(argv: list[str] | None = None) -> int:
             chapters = "・".join(f"第{c}章" for c in excluded)
             print(f"      - 計測対象外（METRON_FROM より前・下書き期）: {chapters}")
 
+    cs_info = opt.get("chapter_status") or {}
+    if cs_info.get("mode"):
+        style = f"（型: {cs_info['style']}）" if cs_info.get("style") else ""
+        origin = "" if cs_info.get("explicit") else "（行なし・既定）"
+        print(f"    章末ステータス: {cs_info['mode']}{style}{origin}")
+
     if result.get("warnings"):
         print("\n  警告（WARNING・NG ではない）:")
         for line in result["warnings"]:
             print(f"    ! {line}")
+
+    if result.get("infos"):
+        print("\n  情報（INFO）:")
+        for line in result["infos"]:
+            print(f"    i {line}")
 
     if result["ok"] and not result.get("issues"):
         print("\n=== 結果: OK ===")

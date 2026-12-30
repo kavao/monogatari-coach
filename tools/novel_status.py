@@ -23,7 +23,7 @@ if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
 from novel_meta_yaml import find_meta_yaml_path, load_meta_yaml  # noqa: E402
-from novel_char_count import collect_targets, count_chars  # noqa: E402
+from novel_char_count import calc_genko_pages, collect_targets, count_chars  # noqa: E402
 
 _W = 52  # 区切り線の幅
 
@@ -405,12 +405,9 @@ def main() -> int:
         for name, count in char_rows:
             _row(name, f"{count:>7,} 字")
             total += count
-        if len(char_rows) > 1:
-            print(f"  {'─' * 38}")
-            _row("合計", f"{total:>7,} 字  ({len(char_rows)} ファイル)")
-        else:
-            print(f"  {'─' * 38}")
-            _row("合計", f"{total:>7,} 字  ({len(char_rows)} ファイル)")
+        pages = calc_genko_pages(total)
+        print(f"  {'─' * 38}")
+        _row("合計", f"{total:>7,} 字  ({pages:.1f}枚 / 400字換算・{len(char_rows)} ファイル)")
     else:
         print("  _novel_text/ に本文ファイルがありません")
 

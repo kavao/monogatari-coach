@@ -6,6 +6,13 @@
     uv run python tools/novel_meta_check.py migrate novels/<作品> --dry-run
     uv run python tools/novel_meta_check.py migrate novels/<作品>
     uv run python tools/novel_meta_check.py ensure-section novels/<作品> evaluation-history
+    uv run python tools/novel_meta_check.py init novels/<作品>
+
+- 新規作成（init、計画 _workingspace/plans/20261129_meta-scaffold-gate.md）: 雛形ファイルは写さず、下の見出し定義と
+  filler から作る（空の `_meta.md` を移行した形に、見せ方軸と表現ミックスの filler を足したもの）。説明文が混ざらないので、
+  Gate B の `novel_expression_mix.py freeze` がそのまま書き換えられる。既存の `_meta.md` は書き換えない（排他的な新規作成）。
+- 新規作品の印: config.md の基本情報表の `| META_FORM | REQUIRED |`。印のある作品は `novel_project_check.py` が
+  形（`new`・重複なし）を毎回確かめる。印の無い既存作品は今どおり検査しない。
 
 - 形の判定: `new`（雛形の4部と必要な節がそろう）/ `partial`（一部だけ）/ `legacy`（4部が無い）。
 - 移行: 本文の段落・表・コードブロックは、節（`##` の見出しから次の見出しまで）ごとにひとかたまりのまま
@@ -85,6 +92,15 @@ SLOTS: list[Slot] = [
         False,
         "- **プリセット**: （未記入。スキル `novel-planning` の見せ方軸の手順で書く）",
     ),
+    # 既存作品へ移行で足さない（作者の指定か Gate B のときだけ ensure-section で足す）。
+    Slot(
+        "I.3.8",
+        "I",
+        "## 3.8 表現ミックス",
+        ("表現ミックス",),
+        False,
+        "- **状態**: OFF",
+    ),
     Slot(
         "II.1",
         "II",
@@ -128,7 +144,7 @@ SLOTS: list[Slot] = [
 SLOT_BY_KEY = {slot.key: slot for slot in SLOTS}
 # 雛形の中での並び（照合の順とは別）。
 TEMPLATE_ORDER = [
-    "I.1", "I.1.5", "I.2", "I.3", "I.3.5", "I.3.6", "I.3.7",
+    "I.1", "I.1.5", "I.2", "I.3", "I.3.5", "I.3.6", "I.3.7", "I.3.8",
     "II.1", "II.2",
     "III.0", "III.1", "III.2", "III.2.1", "III.3", "III.3.1", "III.3.2", "III.4", "III.6", "III.5", "III.7", "III.x",
     "IV.1", "IV.2", "IV.3", "IV.3b", "IV.4",
@@ -142,6 +158,7 @@ ENSURE_NAMES = {
     "evaluation-history": "IV.4",
     "inspection-plan": "I.3.6",
     "showing-axes": "I.3.7",
+    "expression-mix": "I.3.8",
     "gate-b": "I.3.5",
 }
 
@@ -567,6 +584,183 @@ def ensure_section_text(text: str, slot_key: str) -> str:
     return "\n".join([*lines[:insert_at], *new_lines, *lines[insert_at:]])
 
 
+# ── 新規作成（init）と新規作品の印（META_FORM） ───────────────────────────
+
+INIT_SECTIONS = ("I.3.7", "I.3.8")
+"""init が必須の節に加えて filler で置く節（新規企画の Gate B が必ず書く節）。"""
+
+META_FORM_KEY = "META_FORM"
+META_FORM_REQUIRED = "REQUIRED"
+
+
+def init_text() -> str:
+    """新規作品の `_meta.md` の全文。雛形ファイルは読まず、見出し定義と filler だけで作る。"""
+    text = migrate_text("").text
+    for key in INIT_SECTIONS:
+        text = ensure_section_text(text, key)
+    return text
+
+
+def create_initial_meta(work: Path, *, creation_version: str | None = None) -> tuple[Path, str]:
+    """`_meta.md` が無ければ init の形で作る。あれば（作る途中で別の処理が作った場合も）書き換えない。
+
+    戻り値の状態は ``created`` / ``exists``。
+    """
+    path = work / "_meta.md"
+    if path.exists():
+        if not path.is_file():
+            raise MetaError("NOT_FILE", f"_meta.md がファイルではない: {path}")
+        return path, "exists"
+    work.mkdir(parents=True, exist_ok=True)
+    body = init_text()
+    if creation_version is not None:
+        from work_format import put_record
+
+        body = put_record(body, {"作成時の版": creation_version})
+    fd: int | None = None
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+    except FileExistsError:
+        return path, "exists"
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
+            fd = None
+            stream.write(body)
+            stream.flush()
+            os.fsync(stream.fileno())
+    except Exception:
+        if fd is not None:
+            os.close(fd)
+        # 作りかけを残さない（このプロセスが O_EXCL で作ったファイルだけを消す）
+        try:
+            path.unlink()
+        except OSError:
+            pass
+        raise
+    return path, "created"
+
+
+def read_meta_form(config_path: Path) -> bool:
+    """config.md の基本情報表に `| META_FORM | REQUIRED |` があるか。値の誤り・重複は MetaError。"""
+    from inspection_flags import _basic_info_table_rows
+
+    if not config_path.exists():
+        return False
+    # ファイルでない（ディレクトリなど）・読めないときは OSError を呼び出し元へ返す（「無い」と同じにしない）
+    text = config_path.read_text(encoding="utf-8-sig")
+    found: list[str] = []
+    for cells in _basic_info_table_rows(text.splitlines()):
+        if cells and cells[0].upper() == META_FORM_KEY:
+            if cells[0] != META_FORM_KEY or len(cells) != 2 or cells[1] != META_FORM_REQUIRED:
+                raise MetaError(
+                    "META_FORM_VALUE", f"config.md の {META_FORM_KEY} 行は `| {META_FORM_KEY} | {META_FORM_REQUIRED} |` だけ"
+                )
+            found.append(cells[1])
+    if len(found) > 1:
+        raise MetaError("META_FORM_DUPLICATE", f"config.md の {META_FORM_KEY} 行が重複している")
+    return bool(found)
+
+
+def meta_form_config_text(text: str) -> str:
+    """基本情報表の最後の行のあとへ `| META_FORM | REQUIRED |` を足した全文。あれば同じ全文を返す。"""
+    from inspection_flags import _BASIC_INFO_HEADING_RE, _split_table_row
+
+    newline = "\r\n" if "\r\n" in text else "\n"
+    lines = text.replace("\r\n", "\n").split("\n")
+    heading = next((i for i, line in enumerate(lines) if _BASIC_INFO_HEADING_RE.match(line)), None)
+    if heading is None:
+        raise MetaError("CONFIG_NO_TABLE", "config.md に「## 基本情報」の表がない")
+    last: int | None = None
+    for i in range(heading + 1, len(lines)):
+        if lines[i].startswith("#"):
+            break
+        if _split_table_row(lines[i]) is not None:
+            last = i
+        elif last is not None:
+            break
+    if last is None:
+        raise MetaError("CONFIG_NO_TABLE", "config.md に「## 基本情報」の表がない")
+    for i in range(heading + 1, last + 1):
+        cells = _split_table_row(lines[i])
+        if cells and cells[0] == META_FORM_KEY:
+            return text
+    lines.insert(last + 1, f"| {META_FORM_KEY} | {META_FORM_REQUIRED} |")
+    return newline.join(lines)
+
+
+def strip_meta_form_text(text: str) -> str:
+    """基本情報表から META_FORM 行を外した全文（改訂枝に印を引き継がない）。
+
+    行の見分け方は ``read_meta_form`` と同じ表の解析（行頭の空白・キーの大小を問わない）。
+    """
+    from inspection_flags import _ANY_HEADING_RE, _BASIC_INFO_HEADING_RE, _split_table_row
+
+    if text.startswith("﻿"):
+        # BOM 付き（mark_meta_form は BOM を保つ）。BOM を外して照合し、元どおり付け直す
+        return "﻿" + strip_meta_form_text(text[1:])
+    lines = text.splitlines(keepends=True)
+    heading = next((i for i, line in enumerate(lines) if _BASIC_INFO_HEADING_RE.match(line.rstrip("\r\n"))), None)
+    if heading is None:
+        return text
+    out = lines[: heading + 1]
+    in_section = True
+    for line in lines[heading + 1 :]:
+        bare = line.rstrip("\r\n")
+        if in_section and _ANY_HEADING_RE.match(bare):
+            in_section = False
+        cells = _split_table_row(bare) if in_section else None
+        if cells and cells[0].upper() == META_FORM_KEY:
+            continue
+        out.append(line)
+    result = "".join(out)
+    if text and not text.endswith(("\n", "\r")) and result.endswith(("\n", "\r")):
+        # 末尾の行（印の行）を外したら、残りの最後の改行も元に合わせて外す
+        result = result.rstrip("\r\n")
+    return result
+
+
+def mark_meta_form(work: Path) -> str:
+    """config.md に印を足す。戻り値は ``marked`` / ``already``。"""
+    path = work / "config.md"
+    raw = path.read_bytes()
+    text = raw.decode("utf-8-sig")
+    if read_meta_form(path):
+        return "already"
+    updated = meta_form_config_text(text)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
+    tmp.write_bytes(bom + updated.encode("utf-8"))  # 元の BOM の有無を保つ
+    if path.read_bytes() != raw:
+        # 読んでから書くまでの間に別の処理が config.md を変えた
+        tmp.unlink()
+        raise MetaError("CONFIG_CHANGED", "config.md が書き込みの途中で変わった。もう一度実行する")
+    os.replace(tmp, path)
+    return "marked"
+
+
+def form_issues(text: str) -> list[str]:
+    """印のある作品で止める理由（形が new でない・見出しの重複）。空なら問題なし。"""
+    result = check_text(text)
+    issues: list[str] = []
+    if result.form != "new":
+        missing = "、".join(SLOT_BY_KEY[k].heading for k in result.missing) or "部の見出し"
+        issues.append(f"_meta.md の形が {result.form}（欠けた節: {missing}）")
+    if result.duplicates:
+        issues.append("_meta.md の見出しが重複: " + "、".join(SLOT_BY_KEY[k].heading for k in result.duplicates))
+    # 部の大見出し（# I. など）の重複。check_text の判定は変えず、ここでだけ止める
+    seen: list[str] = []
+    dup_parts: list[str] = []
+    for block in split_blocks(text):
+        if block.level == 1:
+            part = _part_of(block.heading)
+            if part and part != "UNCLASSIFIED":
+                (dup_parts if part in seen and part not in dup_parts else seen).append(part)
+    if dup_parts:
+        headings = {key: heading for key, heading, _ in PARTS}
+        issues.append("_meta.md の部の見出しが重複: " + "、".join(headings[p] for p in dup_parts))
+    return issues
+
+
 # ── ファイル操作 ─────────────────────────────────────────────────────────
 
 
@@ -672,12 +866,26 @@ def main(argv: list[str] | None = None) -> int:
     ensure.add_argument("work", type=Path)
     ensure.add_argument("section", choices=sorted(ENSURE_NAMES))
     ensure.add_argument("--dry-run", action="store_true")
+    init = sub.add_parser("init", help="新規作品の _meta.md を作る（既存は書き換えない）")
+    init.add_argument("work", type=Path)
+    init.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
     try:
         sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
     except AttributeError:
         pass
     try:
+        if args.command == "init":
+            target = args.work / "_meta.md"
+            if args.dry_run:
+                print("既にあります（書き換えません）" if target.exists() else f"作成予定: {target.as_posix()}")
+                return 0
+            path, status = create_initial_meta(args.work)
+            if status == "exists":
+                print(f"EXISTS\t既にあります（書き換えません）: {path.as_posix()}")
+                return 3
+            print(f"作成しました: {path.as_posix()}")
+            return 0
         path, text, raw = _read_meta(args.work)
         if args.command == "check":
             result = check_text(text)

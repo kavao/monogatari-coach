@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import json
-import locale
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -217,6 +217,9 @@ def test_cli_json_and_trace_output(tmp_path: Path, capsys: pytest.CaptureFixture
 
 def test_cli_process_returns_zero_and_writes_trace(tmp_path: Path) -> None:
     trace_path = tmp_path / "reaction_trace.json"
+    env = os.environ.copy()
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONUTF8"] = "1"
     result = subprocess.run(
         [
             sys.executable,
@@ -229,11 +232,13 @@ def test_cli_process_returns_zero_and_writes_trace(tmp_path: Path) -> None:
         capture_output=True,
         check=False,
         cwd=ROOT,
+        text=True,
+        encoding="utf-8",
+        env=env,
     )
 
-    assert result.returncode == 0
-    output = result.stdout.decode(locale.getpreferredencoding(False))
-    assert json.loads(output)["trace_entries"] == 4
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["trace_entries"] == 4
     assert trace_path.is_file()
 
 

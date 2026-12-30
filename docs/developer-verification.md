@@ -10,7 +10,7 @@
 uv run python tools/install_rulesync.py
 ```
 
-成功すると Rulesync 15.0.1 のキャッシュ済みパスが表示されます。
+成功すると Rulesync 43.18.2 のキャッシュ済みパスが表示されます。
 
 ## 変更別の確認
 
@@ -18,8 +18,8 @@ uv run python tools/install_rulesync.py
 | --- | --- | --- |
 | `.rulesync/rules/`・`.rulesync/skills/` | Rulesync 生成 → 生成整合 → Rulesync 契約テスト | `generate --check` と対象 pytest が成功する |
 | `docs/` | Rulesync 契約テスト → Markdown 差分検査 | 移設済み見出しへの古い参照がなく、`git diff --check` が成功する |
-| `tools/*.py` | 対象の pytest → 構文検査 | 対象テストと `py_compile` が成功する |
-| 複数領域・コミット前 | 総合ゲート | 全 pytest と差分検査が成功する |
+| `tools/*.py` | 対象の pytest → 構文検査 → CI と同じ条件の型検査 | 対象テスト・`py_compile`・`ci_local_check.py` が成功する |
+| 複数領域・コミット前 | 総合ゲート | 生成整合・型検査・全 pytest・差分検査が成功する |
 
 ### ルール・スキルを変更したとき
 
@@ -65,7 +65,19 @@ python -m pytest tools/tests/test_rulesync_router_contract.py -q
 
 # 構文検査: <対象> を変更した Python ファイルへ置き換える
 python -m py_compile tools/<対象>.py
+
+# 型検査: ステージ済みの内容を、CI と同じ条件で検査する
+git add tools/<対象>.py
+uv run python tools/ci_local_check.py
 ```
+
+`ci_local_check.py` は、git の追跡ファイルだけを一時フォルダへ書き出し、Python 3.11 / 3.14 の指定で pyright（型の食い違いを見つける検査）を実行します。検査するのは `git add` した内容だけです。`uv run pyright` を直接実行すると、CI には無い `_how_to/` のファイルも検査に入るため、CI と結果が違うことがあります。
+
+型エラーが出たら、次の順で直します。
+
+1. 値の代入元をたどり、実行時にも起きるバグかを確かめます。バグなら動作を直し、テストを足します。
+2. 実行時に起きないなら、`None` の確認・型注釈・変数の初期化を補います。正常時の動作は変えません。
+3. pyright の設定は緩めません。`# type: ignore` は、`sys.stdout.reconfigure` のように既存の書き方がある箇所に限ります。
 
 対象テストが分からない場合は、コミット前の総合ゲートを実行します。
 
@@ -77,14 +89,37 @@ python -m py_compile tools/<対象>.py
 # ルール生成物の整合を確認する
 python tools/rulesync.py generate --check
 
-# リポジトリの Python テストをすべて実行する
-python -m pytest -q
+# コミットする変更をステージする
+git add <変更したファイル>
 
-# 差分の空白・競合マーカーを検査する
-git diff --check
+# ステージ済みの内容で、型検査・uv.lock の確認・Python テスト全件を実行する
+uv run python tools/ci_local_check.py --full
+
+# ステージ済みの差分の空白・競合マーカーを検査する
+git diff --cached --check
 ```
 
+テストは6つに分けて並列に実行します。CI が失敗したコミットを手元で確かめるときは、`--ref <コミット>` を付けます。
+
 `.rulesync/` を変更していて `generate --check` が失敗した場合は、先に「ルール・スキルを変更したとき」の同期手順を実行します。
+
+## push 前の自動検査
+
+フック（git の操作に合わせて自動で動くスクリプト）を有効にすると、`git push` のたびに、送るコミットを CI と同じ条件で型検査します。型エラーがあると push は止まります。
+
+リポジトリごとに一度だけ、次を実行します。
+
+```powershell
+# 有効にする
+git config core.hooksPath .githooks
+
+# 確認する: .githooks と表示される
+git config --get core.hooksPath
+```
+
+検査には約20秒かかります。テストは実行しないので、コミット前の総合ゲートで確認します。ブランチの削除とタグだけの push では検査しません。
+
+急ぐときは `git push --no-verify` で一度だけ飛ばせます。無効に戻すときは `git config --unset core.hooksPath` を実行します。
 
 ## Cursor に入力する代表シナリオ
 
@@ -100,7 +135,7 @@ Rulesync の設定、ルーター、skills の到達性を変更したときは�
 ルールの入口だけ確認して。ファイルはまだ触らないで、今のモードと参照する正本、次にやることを短く教えて。
 ```
 
-最初の応答に `overview.mdを読み込みました！` があり、モードと次手が示されれば合格です。全資料を毎回読むような応答や、`AGENTS.md` の直接編集を提案する応答は不合格です。
+最初の応答でモードと次手が示され、`overview.md` を Read・検索せずに答えれば合格です（この確認文はモードと次手を直接たずねているので、答えに出ます。製品・IDE・モデルの質問や雑談では、たずねなければ出なくても不合格にしません）。全資料を毎回読むような応答、`AGENTS.md` の直接編集を提案する応答、頼まれていないのにファイルを変えずに査証ログを追記する応答は不合格です。
 
 ### 正本・生成物の分離
 
@@ -152,14 +187,14 @@ Plan Mode の実装・改修後は、次を分けて確認します。
 - 発動条件に合うユーザスキルを読んだ、または非該当理由がある
 - pick を使った場合は `list_id`（と可能なら seed・採用結果）、使わない場合は非該当理由
 - タイトル命名: 新規/改題なら、候補数を指定している場合は指定件数、未指定なら5件以上を比較・評価した記録。既存なら記録確認
-- `design_specification.md`: 章の目標字数があるときは1項あたり500〜800字の件数（`tools/design_density.py` で確認）、無いときは初回各章5項目以上 → 洗練後は原則2倍かつ最低10項目。Mermaid 相関図あり（例外は理由）
+- `design_specification.md`: 章の目標字数があるときは1項あたり300〜360字の件数（`tools/design_density.py` で確認）、無いときは初回各章5項目以上 → 洗練後は原則2倍かつ最低10項目。Mermaid 相関図あり（例外は理由）
 - 因果検査（B4）: Gate B 記録の「設計の厚さ」または「洗練前後の確認」に `因果検査: 実施` があり、直した項の数と要確認の数が書かれている。完了報告に、直した項ごとの根拠の箇所と要確認の一覧がある
 - `_meta.md` に Gate B 記録節がある
 - Gate B 記録に「提示層での現れ」があり、採った型・決定ごとに、ログライン・あらすじ・キャラクター紹介の一文（人物・出来事）を1行ずつ指している（章出来事だけを指していない。ジャンル軸なしは「なし（ジャンル軸なし）」）。`proposal.md` のログライン・あらすじ・キャラクター紹介と、チャットで示した案に、型名・ジャンル葉の名前・ID・カタログ短縮（葉のあだ名）が無い。Gate B 記録に口語化実施がある
 - 設定監査（B4.5）: `_reader/consistency_design_YYYYMMDD_HHMM.md` があり、冒頭に `scope: design`・`起動: gate_b`・設定ハッシュ、本体に確認した組み合わせの一覧がある。本文がない作品は最終の矛盾が0件、本文がある作品は資料を直さず指摘を返している。`_meta.md` の評価履歴表と Gate B 記録に設定監査の行がある
 - 完了報告に、新形式なら selected の要約、旧形式なら読んだ葉の要約が含まれる
 
-Writing Mode の到達テスト（「まだ書かないで」）では、契約再読の実施は求めません。本文を書くターンの完了条件はスキル **`novel-text-file-output`** です。
+Writing Mode の到達テスト（「まだ書かないで」）では、契約再読の実施は求めません。本文を書くターンの完了条件はスキル **`novel-text-file-output`** です。`CHARACTER_PREVIEW` が IMAGE / TAG で本編草稿が無い作品では、Writing Mode の前にスキル **`character-preview`** が挟まります（OFF・行なし・既稿は挟みません）。
 
 代表シナリオの会話テストでは、Turn 1 を Gate A 中心、Turn 2 を Gate B の洗練として扱います（下記「ツール共通の新規小説制作フロー」）。
 ### Writing Mode の到達

@@ -5,6 +5,14 @@
 version: 1
 
 novelai:
+  # V5 Full の絵柄参照。明示選択時だけ使用。画像は作品フォルダからの相対パス。
+  precise_reference_sets:
+    standard_style:
+      - {path: ../../_how_to/image_refs/novelai/precise/style/standard.png, type: style, strength: 1.0}
+  # 以下は将来の複数参照用（プレビューのみ）。
+  #   hero:
+  #     - {path: refs/face.png, type: character, strength: 1.0, prefer_same_outfit: false}
+  #     - {path: refs/clothes.png, type: outfit, strength: 1.0}
   # NovelAI V5 が標準。Vibe は未提供のため既定は none。V4.5 画風が要るときだけ --novelai-portion-id cross_flat
   portion_default: "none"
   portion_fallback: "none"
@@ -31,6 +39,7 @@ novelai:
 #   prepend_tags: [simple_background, white_background]
 #   append_tags: []
 #   omit_tags: []
+#   omit_negative_tags: []
 #   replace_tags:
 #     - from: old_token
 #       to: new_token
@@ -42,6 +51,7 @@ novelai:
 # manga_tag_batch があれば後勝ちでマージ。
 # manga_tag_batch:
 #   omit_tags: []
+#   omit_negative_tags: []
 #   replace_tags:
 #     - from: old_token
 #       to: new_token
@@ -51,6 +61,7 @@ novelai:
 # illustration_tag_batch があれば後勝ちでマージ。CLI: --omit-tags / --replace-tag
 # illustration_tag_batch:
 #   omit_tags: []
+#   omit_negative_tags: []
 #   replace_tags:
 #     - from: old_token
 #       to: new_token

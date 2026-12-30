@@ -52,6 +52,10 @@ def test_new_onboard_writes_flags_and_layers(tmp_path: Path, monkeypatch) -> Non
     assert novel_onboard.main(["試験作品"]) == 0
 
     work = root / "novels" / "001_試験作品"
+    from work_format import parse_record, load_versions
+    record = parse_record((work / "_meta.md").read_text(encoding="utf-8"))
+    assert record["作成時の版"] == next(reversed(load_versions()))
+    assert record["適合確認済みの版"] == "—"
     flags = load_inspection_flags(work / "config.md")
     assert flags.metron is InspectionFlag.ON
     assert flags.chronos is InspectionFlag.OFF  # CHRONOS は休止中で既定 OFF
@@ -89,6 +93,59 @@ def test_new_onboard_explicit_off_does_not_prepare_layers(tmp_path: Path, monkey
     assert flags.chronos is InspectionFlag.OFF
     assert not (work / "_metron").exists() and not (work / "_work" / "metron").exists()
     assert not (work / "chronos").exists()
+    config = (work / "config.md").read_text(encoding="utf-8")
+    assert "| CHARACTER_PREVIEW | OFF |" in config
+    assert "CHARACTER_PREVIEW_SCOPE" not in config
+
+
+def test_new_onboard_character_preview_image(
+    tmp_path: Path, monkeypatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = tmp_path
+    (root / "novels").mkdir()
+    monkeypatch.setattr(novel_onboard, "repo_root", lambda: root)
+    monkeypatch.setattr(
+        novel_onboard,
+        "bootstrap_novel",
+        lambda novel_dir, _root: novel_dir.mkdir(parents=True, exist_ok=True) or [],
+    )
+    monkeypatch.setattr(
+        novel_onboard,
+        "determine_next_step",
+        lambda _work: ("Plan Mode", "次へ"),
+    )
+
+    assert novel_onboard.main(
+        ["絵確認", "--character-preview", "IMAGE", "--character-preview-scope", "ALL"]
+    ) == 0
+
+    out = capsys.readouterr().out
+    assert "CHARACTER_PREVIEW=IMAGE, SCOPE=ALL" in out
+
+    from character_preview import load_character_preview
+
+    work = root / "novels" / "001_絵確認"
+    settings = load_character_preview(work / "config.md")
+    assert settings.mode == "IMAGE"
+    assert settings.scope == "ALL"
+
+
+def test_new_onboard_off_with_scope_is_rejected(
+    tmp_path: Path, monkeypatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = tmp_path
+    (root / "novels").mkdir()
+    monkeypatch.setattr(novel_onboard, "repo_root", lambda: root)
+    rc = novel_onboard.main(
+        ["矛盾作品", "--character-preview", "OFF", "--character-preview-scope", "ALL", "--dry-run"]
+    )
+    assert rc == 2
+    assert "CHARACTER_PREVIEW" in capsys.readouterr().err
+    assert not (root / "novels" / "001_矛盾作品").exists()
+
+    rc2 = novel_onboard.main(["矛盾作品2", "--character-preview-scope", "MAIN", "--dry-run"])
+    assert rc2 == 2
+    assert "CHARACTER_PREVIEW" in capsys.readouterr().err
 
 
 def test_existing_onboard_does_not_turn_missing_flags_on(tmp_path: Path, monkeypatch) -> None:

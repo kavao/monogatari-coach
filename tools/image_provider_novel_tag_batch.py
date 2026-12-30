@@ -39,7 +39,7 @@ prepend / append の指定（後勝ちではなく連結。重複は先勝ちで
   優先マージは prepend と同じ層順。replace の同 from は後勝ち。
   CLI: --replace-tag old=new / --omit-tags
 
-negative は DEFAULT_NEGATIVE + prepend_negative + YAML negative_tags + append_negative。
+negative は prepend_negative + DEFAULT_NEGATIVE + YAML negative_tags + append_negative。
 """
 
 from __future__ import annotations
@@ -55,6 +55,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from tag_prompt_mask import (
+    apply_negative_omit,
+    load_novel_negative_omit,
     MaskApplyResult,
     MaskRuleSet,
     apply_mask,
@@ -167,6 +169,7 @@ class TagBatchLayers:
     append_tags: tuple[str, ...] = ()
     prepend_negative_tags: tuple[str, ...] = ()
     append_negative_tags: tuple[str, ...] = ()
+    omit_negative_tags: tuple[str, ...] = ()
     omit_tags: tuple[str, ...] = ()
     replace_pairs: tuple[tuple[str, str], ...] = ()
 
@@ -192,6 +195,7 @@ class TagBatchLayers:
             append_negative_tags=tuple(
                 dedupe_tags([*self.append_negative_tags, *other.append_negative_tags])
             ),
+            omit_negative_tags=tuple(dedupe_tags([*self.omit_negative_tags, *other.omit_negative_tags])),
             omit_tags=merged_mask.omit_tags,
             replace_pairs=merged_mask.replace_pairs,
         )
@@ -257,7 +261,9 @@ def load_novel_tag_batch_layers(novel_dir: Path) -> TagBatchLayers:
     meta = load_meta_yaml(novel_dir)
     if not meta:
         return TagBatchLayers.empty()
-    return layers_from_mapping(meta.get("character_tag_batch"))
+    from dataclasses import replace
+    layers = layers_from_mapping(meta.get("character_tag_batch"))
+    return replace(layers, omit_negative_tags=load_novel_negative_omit(novel_dir, primary_key="character_tag_batch"))
 
 
 def compose_positive_tags(
@@ -602,6 +608,10 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     p.add_argument(
+        "--omit-negative-tags", nargs="*", default=None, metavar="TAG",
+        help="生成時に negative から除外（カンマ区切り可）",
+    )
+    p.add_argument(
         "--replace-tag",
         action="append",
         default=None,
@@ -631,7 +641,13 @@ def main(argv: list[str] | None = None) -> int:
         metavar="FLOAT",
         help="NovelAI information_extracted 乗数。--workflow より CLI が優先",
     )
-    args = p.parse_args(argv)
+    import novelai_precise
+
+    args = novelai_precise.parse_batch_args(p, argv)
+    precise = args.novelai_precise_reference_id is not None
+    if precise and not args.dry_run and not args.approve_sha256:
+        print(novelai_precise.BLOCKED, file=sys.stderr)
+        return 2
 
     root = repo_root()
     novel = args.novel_dir
@@ -672,6 +688,10 @@ def main(argv: list[str] | None = None) -> int:
         if novelai_ref_ie is None and wf.get("information_extracted") is not None:
             novelai_ref_ie = float(wf["information_extracted"])
         print(f"workflow={args.workflow!r} を適用しました", file=sys.stderr)
+        if precise:
+            args.novelai_portion_id = novelai_portion_id
+            args.novelai_reference_strength = novelai_ref_strength
+            args.novelai_reference_information_extracted = novelai_ref_ie
 
     try:
         provider = resolve_batch_provider(root, args.provider)
@@ -697,6 +717,7 @@ def main(argv: list[str] | None = None) -> int:
             prepend_negative_tags=tuple(parse_tag_tokens(args.prepend_negative_tags)),
             append_negative_tags=tuple(parse_tag_tokens(args.append_negative_tags)),
             omit_tags=tuple(parse_tag_tokens(args.omit_tags)),
+            omit_negative_tags=tuple(parse_tag_tokens(args.omit_negative_tags)),
             replace_pairs=cli_replace,
         )
     except ValueError as e:
@@ -731,20 +752,25 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     from image_provider_novel_manga_batch import (  # noqa: E402
+        NovelaiReferenceResolution,
         novelai_reference_job_fields,
         resolve_novelai_reference,
     )
 
     try:
-        novelai_ref = resolve_novelai_reference(
-            [],
-            root,
-            novel_dir=novel,
-            portion_id=novelai_portion_id,
-            cli_strength=novelai_ref_strength,
-            cli_information_extracted=novelai_ref_ie,
-        )
-    except FileNotFoundError as e:
+        precise_fields = novelai_precise.batch_fields(args, novel, provider)
+        if precise:
+            novelai_ref = NovelaiReferenceResolution([], 1.0, 1.0, "Vibe off (precise)")
+        else:
+            novelai_ref = resolve_novelai_reference(
+                [],
+                root,
+                novel_dir=novel,
+                portion_id=novelai_portion_id,
+                cli_strength=novelai_ref_strength,
+                cli_information_extracted=novelai_ref_ie,
+            )
+    except (FileNotFoundError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
 
@@ -755,8 +781,55 @@ def main(argv: list[str] | None = None) -> int:
         root=root,
     )
 
+    if precise:
+        novelai_ref_fields = precise_fields
+
     print(f"novel : {novel}")
     print(f"provider: {provider}")
+    _resolved_model_for_header: str | None = None
+    _resolved_model_err: str | None = None
+    try:
+        from image_provider_generate import (  # noqa: E402
+            get_provider_cfg as _gen_provider_cfg,
+            load_root_config as _gen_load_root,
+            merge_provider_defaults as _gen_merge_defaults,
+            resolve_effective_model,
+        )
+
+        _root_cfg = _gen_load_root(root / "config" / "image_generation.json")
+        _dotenv_map = {} if (precise or args.dry_run) else load_dotenv(root / ".env")
+        _provider_cfg = _gen_provider_cfg(
+            _root_cfg,
+            provider,
+            dotenv_map=_dotenv_map,
+        )
+        _first_job = jobs[0] if jobs else {"prompt": "", "output_dir": "", "prefix": ""}
+        _sample_payload: dict = {
+            "provider": provider,
+            "prompt": _first_job["prompt"],
+            "negative_prompt": args.negative_prompt,
+            "output_dir": _first_job["output_dir"],
+            "file_prefix": _first_job["prefix"],
+            "count": 1,
+            "seed": None,
+        }
+        if args.aspect_ratio is not None:
+            _sample_payload["aspect_ratio_preset"] = args.aspect_ratio
+        if args.resolution is not None:
+            _sample_payload["resolution"] = args.resolution
+        if novelai_ref_fields:
+            _sample_payload.update(novelai_ref_fields)
+        _merged = _gen_merge_defaults(provider, _provider_cfg, _sample_payload, root=root)
+        _resolved_model_for_header = resolve_effective_model(
+            provider, _provider_cfg, _sample_payload, merged=_merged
+        )
+    except (FileNotFoundError, KeyError, ValueError, OSError) as model_error:
+        _resolved_model_err = str(model_error)
+
+    if _resolved_model_err:
+        print(f"resolved_model: (特定できない: {_resolved_model_err})")
+    else:
+        print(f"resolved_model: {_resolved_model_for_header or '(特定できない)'}")
     print(f"jobs  : {len(jobs)}")
     if run_layers.prepend_tags:
         print(f"prepend_tags: {', '.join(run_layers.prepend_tags)}")
@@ -767,6 +840,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"replace_tags: {pairs}")
     if run_layers.omit_tags:
         print(f"omit_tags: {', '.join(run_layers.omit_tags)}")
+    if run_layers.omit_negative_tags:
+        print(f"omit_negative_tags: {', '.join(run_layers.omit_negative_tags)}")
     conflicts = run_layers.mask_rules().conflict_from_in_omit()
     if conflicts:
         print(
@@ -782,10 +857,11 @@ def main(argv: list[str] | None = None) -> int:
         )
     if args.workflow:
         print(f"workflow: {args.workflow}")
-    print(
-        f"novelai_reference: {len(novelai_ref.paths)} file(s) "
-        f"(source={novelai_ref.source})"
-    )
+    if not precise:
+        print(
+            f"novelai_reference: {len(novelai_ref.paths)} file(s) "
+            f"(source={novelai_ref.source})"
+        )
     if novelai_ref.paths:
         print(
             f"  strength_multiplier={novelai_ref.strength} "
@@ -799,6 +875,12 @@ def main(argv: list[str] | None = None) -> int:
             if ri:
                 print(f"  reference_information_extracted_multiple={ri}")
 
+    try:
+        novelai_precise.validate_scope(jobs, args)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    prepared = []
     for job in jobs:
         job_layers: TagBatchLayers = job["tag_layers"]
         negative = compose_negative_prompt(
@@ -806,6 +888,7 @@ def main(argv: list[str] | None = None) -> int:
             job["neg_extra"],
             job_layers,
         )
+        negative, negative_omitted = apply_negative_omit(negative, job_layers.omit_negative_tags)
 
         payload = {
             "provider": provider,
@@ -823,9 +906,22 @@ def main(argv: list[str] | None = None) -> int:
         if novelai_ref_fields:
             payload.update(novelai_ref_fields)
 
+        prepared.append((payload, (job, negative_omitted)))
+
+    try:
+        planned = novelai_precise.batch_plan(root, prepared, args)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+    for index, (payload, context, approval) in enumerate(planned):
+        if precise and not args.dry_run and not novelai_precise.confirm_next(index, len(planned), payload["file_prefix"]):
+            return 2
+        job, negative_omitted = context
         if args.dry_run:
             print(f"  [{job['prefix']}] -> {job['output_dir']}")
             print(f"    prompt[:120]: {payload['prompt'][:120]}...")
+            print(f"    negative omitted: {', '.join(negative_omitted) if negative_omitted else '(none)'}")
             mask_result: MaskApplyResult | None = job.get("mask_result")
             if mask_result and (mask_result.replaced or mask_result.omitted):
                 if mask_result.replaced:
@@ -848,7 +944,8 @@ def main(argv: list[str] | None = None) -> int:
 
         try:
             r = subprocess.run(
-                [sys.executable, str(provider_cli), "--params", str(tf_path), "--json"],
+                [sys.executable, str(provider_cli), "--params", str(tf_path), "--json",
+                 *novelai_precise.approval_args(approval, args.measure_anlas)],
                 cwd=str(root),
                 capture_output=True,
                 text=True,

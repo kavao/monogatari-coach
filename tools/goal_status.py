@@ -5,11 +5,13 @@
 Usage:
     python tools/goal_status.py novels/066_作品名
     python tools/goal_status.py novels/066_作品名 --chapter 3 --chars 4000
+    python tools/goal_status.py novels/066_作品名 --chapter 3 --require-fair-copy
     python tools/goal_status.py novels/066_作品名 --json
     python tools/goal_status.py novels/066_作品名 --write-meta
 
-場面の状態は writing_bridge の run（`_writing/<scene>/run-NNNN/`）と、いまの本文のハッシュで決める。
-確認できないものは「判定不能」とし、「できている」に入れない。
+METRON ON の場面の状態は writing_bridge の run（`_writing/<scene>/run-NNNN/`）と、いまの本文のハッシュで決める。
+METRON OFF（行なしの暗黙 OFF を含む）で場面フォルダが無い章は、ストーリー反映の done と本文の生バイト列ハッシュで決める。
+確認できないものは「判定不能」とし、「できている」に入れない。CHRONOS は見ない。
 既定は表示のみ。`--write-meta` を付けたときだけ、`_meta.md` の自動生成ブロックを書き換える。
 """
 
@@ -20,6 +22,7 @@ import json
 import os
 import re
 import sys
+import uuid
 from dataclasses import asdict, dataclass, field
 from datetime import date
 from pathlib import Path
@@ -28,7 +31,12 @@ _TOOLS_DIR = Path(__file__).resolve().parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
-from work_paths import WorkPathError, kind_roots, resolve_unit  # noqa: E402
+from work_paths import (  # noqa: E402
+    STORY_REFLECTION_UNIT,
+    WorkPathError,
+    kind_roots,
+    resolve_unit,
+)
 
 DONE = "done"
 IN_PROGRESS = "in_progress"
@@ -57,8 +65,20 @@ _RE_RUN = re.compile(r"^run-(\d+)$")
 _RE_NOVEL_TEXT = re.compile(r"^novel_text(\d+)(?:_(\d+))?\.md$")
 _RE_NEXT_TASK = re.compile(r"\*\*次回のタスク\*\*\s*[:：]\s*(.*)")
 _RE_CHAPTER_REF = re.compile(r"第\s*(\d+)\s*章")
+_RE_CURRENT_CHAPTER_ITEM = re.compile(
+    r"\*\*現在の章・項\*\*\s*[:：]\s*第\s*(\d+)\s*章(?:[ \t]+(.+))?"
+)
+_FAIR_COPY_UNMET = frozenset({"初稿", "清書中"})
+_RE_REFLECT_TARGET = re.compile(r"^第\s*(\d+)\s*章")
 _RE_META_SECTION2 = re.compile(r"^## 2\. 執筆用コンテキスト", re.MULTILINE)
 _RE_BLOCK = re.compile(re.escape(BLOCK_BEGIN) + r".*?" + re.escape(BLOCK_END), re.DOTALL)
+
+ROUTE_METRON = "metron"
+ROUTE_CONVENTIONAL = "conventional"
+ROUTE_LABEL = {
+    ROUTE_METRON: "METRON 記録",
+    ROUTE_CONVENTIONAL: "従来経路（METRON OFF）",
+}
 
 
 @dataclass
@@ -76,6 +96,7 @@ class ChapterStatus:
     state: str
     scenes: list[SceneStatus] = field(default_factory=list)
     detail: str = ""
+    route: str = ROUTE_METRON
 
     @property
     def done_count(self) -> int:
@@ -271,9 +292,13 @@ def fold_chapter(chapter: int, scenes: list[SceneStatus], has_text: bool) -> Cha
     if not scenes:
         if has_text:
             return ChapterStatus(
-                chapter, UNDETERMINED, [], "本文はあるが場面の記録（METRON・執筆接続の場面フォルダ）がない"
+                chapter,
+                UNDETERMINED,
+                [],
+                "本文はあるが場面の記録（METRON・執筆接続の場面フォルダ）がない",
+                ROUTE_METRON,
             )
-        return ChapterStatus(chapter, NOT_STARTED, [], "")
+        return ChapterStatus(chapter, NOT_STARTED, [], "", ROUTE_METRON)
     states = {s.state for s in scenes}
     if HELD in states:
         state = HELD
@@ -283,7 +308,134 @@ def fold_chapter(chapter: int, scenes: list[SceneStatus], has_text: bool) -> Cha
         state = NOT_STARTED
     else:
         state = IN_PROGRESS
-    return ChapterStatus(chapter, state, scenes)
+    return ChapterStatus(chapter, state, scenes, route=ROUTE_METRON)
+
+
+def _metron_off(work: Path) -> bool:
+    from inspection_flags import InspectionConfigError, InspectionFlag, load_inspection_flags
+
+    try:
+        flags = load_inspection_flags(work / "config.md")
+    except InspectionConfigError:
+        return False
+    return flags.metron is InspectionFlag.OFF
+
+
+def _reflection_journal(work: Path) -> Path | None:
+    try:
+        location = resolve_unit(work, "story_reflection", STORY_REFLECTION_UNIT)
+    except WorkPathError:
+        return None
+    path = location.file("journal")
+    return path if path.is_file() else None
+
+
+def last_done_reflection(work: Path, chapter: int) -> dict | None:
+    """その章の、最後の done なストーリー反映。無ければ None。"""
+    journal = _reflection_journal(work)
+    if journal is None:
+        return None
+    try:
+        lines = journal.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError):
+        return None
+    last: dict | None = None
+    for raw in lines:
+        if not raw.strip():
+            continue
+        try:
+            row = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(row, dict):
+            continue
+        if row.get("record_kind") != "transition":
+            continue
+        if row.get("status") != "done":
+            continue
+        target = row.get("target")
+        if not isinstance(target, str):
+            continue
+        match = _RE_REFLECT_TARGET.match(target.strip())
+        if match and int(match.group(1)) == chapter:
+            last = row
+    return last
+
+
+def _chapter_relpaths(work: Path, chapter: int) -> list[str]:
+    return [path.relative_to(work).as_posix() for path in _chapter_text_files(work).get(chapter, [])]
+
+
+def judge_conventional_chapter(work: Path, chapter: int, has_text: bool) -> ChapterStatus:
+    """METRON OFF で場面フォルダが無い章。反映の done と生バイト列ハッシュで決める。"""
+    if not has_text:
+        return ChapterStatus(chapter, NOT_STARTED, [], "", ROUTE_CONVENTIONAL)
+    last = last_done_reflection(work, chapter)
+    if last is None:
+        return ChapterStatus(
+            chapter,
+            UNDETERMINED,
+            [],
+            "本文はあるがストーリー反映の記録（done）がない",
+            ROUTE_CONVENTIONAL,
+        )
+    texts = last.get("input_text_sha256")
+    if not isinstance(texts, dict) or not texts:
+        return ChapterStatus(
+            chapter,
+            UNDETERMINED,
+            [],
+            "ストーリー反映の本文ハッシュが読めない",
+            ROUTE_CONVENTIONAL,
+        )
+    from story_reflection_op import sha256_file
+
+    current = _chapter_relpaths(work, chapter)
+    recorded = [rel.replace("\\", "/") for rel in texts if isinstance(rel, str)]
+    if sorted(current) != sorted(recorded):
+        return ChapterStatus(
+            chapter,
+            IN_PROGRESS,
+            [],
+            "反映の記録と今の本文ファイルが一致しない",
+            ROUTE_CONVENTIONAL,
+        )
+    for rel in recorded:
+        path = work / rel
+        digest = texts.get(rel)
+        if not isinstance(digest, str) or not path.is_file():
+            return ChapterStatus(
+                chapter,
+                IN_PROGRESS,
+                [],
+                "反映の記録にある本文が無い",
+                ROUTE_CONVENTIONAL,
+            )
+        try:
+            actual = sha256_file(path)
+        except OSError:
+            return ChapterStatus(
+                chapter,
+                UNDETERMINED,
+                [],
+                "本文のハッシュが取れない",
+                ROUTE_CONVENTIONAL,
+            )
+        if actual != digest:
+            return ChapterStatus(
+                chapter,
+                IN_PROGRESS,
+                [],
+                "反映後に本文が変わった",
+                ROUTE_CONVENTIONAL,
+            )
+    return ChapterStatus(
+        chapter,
+        DONE,
+        [],
+        "反映済み・本文と一致",
+        ROUTE_CONVENTIONAL,
+    )
 
 
 def _measure_from(work: Path) -> int | None:
@@ -299,6 +451,7 @@ def collect_chapters(work: Path) -> tuple[list[ChapterStatus], list[int]]:
     texts = _chapter_text_files(work)
     scene_map = _scene_ids(work)
     measure_from = _measure_from(work)
+    metron_off = _metron_off(work)
     chapters: list[ChapterStatus] = []
     excluded: list[int] = []
     for chapter in sorted(set(texts) | set(scene_map)):
@@ -306,9 +459,16 @@ def collect_chapters(work: Path) -> tuple[list[ChapterStatus], list[int]]:
             excluded.append(chapter)
             continue
         scene_ids = sorted(scene_map.get(chapter, ()))
-        digests = published_digests(work, scene_ids)
-        scenes = [judge_scene(work, sid, chapter, digests) for sid in scene_ids]
-        chapters.append(fold_chapter(chapter, scenes, chapter in texts))
+        has_text = chapter in texts
+        if scene_ids:
+            digests = published_digests(work, scene_ids)
+            scenes = [judge_scene(work, sid, chapter, digests) for sid in scene_ids]
+            chapters.append(fold_chapter(chapter, scenes, has_text))
+            continue
+        if metron_off:
+            chapters.append(judge_conventional_chapter(work, chapter, has_text))
+            continue
+        chapters.append(fold_chapter(chapter, [], has_text))
     return chapters, excluded
 
 
@@ -362,6 +522,41 @@ def _chapter_chars(files: list[Path]) -> int:
     return sum(count_chars(f.read_text(encoding="utf-8"), strip_fm=True) for f in files)
 
 
+def _fair_copy_token(raw: str) -> str:
+    """括弧の前で区切った、現在の章・項の状態語。"""
+    text = raw.strip()
+    cuts = [i for i in (text.find("（"), text.find("(")) if i != -1]
+    if cuts:
+        text = text[: min(cuts)]
+    return text.strip()
+
+
+def read_fair_copy_status(meta_text: str, chapter: int) -> str:
+    """章の清書済が安定して読めるとき met / unmet。読めないときは undetermined。
+
+    根拠は `_meta.md` の「現在の章・項」だけ（章別表は作品によって無い）。
+    最新章以外は判定不能にする。括弧の前で区切り、`清書済` は達成、
+    `初稿` / `清書中` は未達、それ以外は判定不能。
+    """
+    if not meta_text:
+        return UNDETERMINED
+    match = _RE_CURRENT_CHAPTER_ITEM.search(meta_text)
+    if match is None:
+        return UNDETERMINED
+    current = int(match.group(1))
+    if current != chapter:
+        return UNDETERMINED
+    status = (match.group(2) or "").strip()
+    if not status:
+        return UNDETERMINED
+    token = _fair_copy_token(status)
+    if token == "清書済":
+        return MET
+    if token in _FAIR_COPY_UNMET:
+        return UNMET
+    return UNDETERMINED
+
+
 def evaluate(
     work: Path,
     *,
@@ -369,6 +564,8 @@ def evaluate(
     chars: int | None = None,
     tolerance: tuple[float, float] = (0.97, 1.03),
     project_check: bool = True,
+    require_fair_copy: bool = False,
+    chapter_range: range | None = None,
 ) -> GoalStatus:
     chapters, excluded = collect_chapters(work)
     meta_path = work / "_meta.md"
@@ -388,17 +585,29 @@ def evaluate(
         )
 
     scoped = [c for c in chapters if chapter is None or c.chapter == chapter]
+    if chapter_range is not None:
+        scoped = [c for c in scoped if c.chapter in chapter_range]
+        found = {c.chapter for c in scoped}
+        for n in chapter_range:
+            if n not in found:
+                status.checks.append(Check(f"第{n}章", UNMET, "達成を確認できる章の記録がない"))
     if chapter is not None and not scoped:
         status.checks.append(Check(f"第{chapter}章", UNMET, "本文も場面の記録もない"))
     for c in scoped:
+        route = "従来経路" if c.route == ROUTE_CONVENTIONAL else "METRON 記録"
+        name = f"第{c.chapter}章の保存（{route}）"
         if c.state == DONE:
-            status.checks.append(Check(f"第{c.chapter}章の保存", MET, f"{c.done_count}場面すべて保存済み"))
+            detail = c.detail if c.route == ROUTE_CONVENTIONAL else f"{c.done_count}場面すべて保存済み"
+            status.checks.append(Check(name, MET, detail))
         elif c.state == UNDETERMINED:
-            status.checks.append(Check(f"第{c.chapter}章の保存", "undetermined", c.detail))
+            status.checks.append(Check(name, "undetermined", c.detail))
         else:
-            status.checks.append(
-                Check(f"第{c.chapter}章の保存", UNMET, f"{STATE_LABEL[c.state]}（{_scene_summary(c)}）")
+            extra = (
+                c.detail
+                if c.route == ROUTE_CONVENTIONAL and c.detail
+                else f"{STATE_LABEL[c.state]}（{_scene_summary(c)}）"
             )
+            status.checks.append(Check(name, UNMET, extra))
 
     if chars is not None:
         if chapter is None:
@@ -417,6 +626,18 @@ def evaluate(
                         f"{total}字（許容 {lo}〜{hi}字）",
                     )
                 )
+    if require_fair_copy:
+        targets = [chapter] if chapter is not None else [c.chapter for c in scoped]
+        if not targets:
+            status.checks.append(Check("清書済", UNDETERMINED, "対象章が無い"))
+        for n in targets:
+            result = read_fair_copy_status(meta_text, n)
+            if result == MET:
+                status.checks.append(Check(f"第{n}章の清書済", MET, "現在の章・項が清書済"))
+            elif result == UNMET:
+                status.checks.append(Check(f"第{n}章の清書済", UNMET, "現在の章・項が清書済ではない"))
+            else:
+                status.checks.append(Check(f"第{n}章の清書済", UNDETERMINED, "章の清書済が読めない"))
     return status
 
 
@@ -438,9 +659,11 @@ def render_meta_block(status: GoalStatus, today: date | None = None) -> str:
         "|---|---|---|---|",
     ]
     for c in status.chapters:
+        route = ROUTE_LABEL.get(c.route, ROUTE_LABEL[ROUTE_METRON])
         note = c.detail or "; ".join(
             f"{s.scene_id}: {s.detail}" for s in c.scenes if s.state != DONE
         )
+        note = route if not note else f"{route}。{note}"
         lines.append(
             f"| 第{c.chapter}章 | {STATE_LABEL[c.state]} | {_scene_summary(c)} | {note} |"
         )
@@ -461,8 +684,27 @@ def render_meta_block(status: GoalStatus, today: date | None = None) -> str:
     return "\n".join(lines)
 
 
+REVIEW_PREFIX = "章構成相談: "
+
+
+HISTORY_PREFIX = "章構成相談履歴: "
+
+
+def review_line(text: str) -> str | None:
+    block = _RE_BLOCK.search(text)
+    if block:
+        return next((line for line in block[0].splitlines() if line.startswith(REVIEW_PREFIX)), None)
+    return None
+
+
 def apply_meta_block(meta_text: str, block: str) -> str:
     """自動生成ブロックだけを置き換える。枠が無ければ「## 2.」の前（無ければ末尾）に足す。"""
+    # 通常の進捗更新や日をまたいだ再開で、作者の依頼を消さない。
+    previous = _RE_BLOCK.search(meta_text)
+    if previous and not review_line(block):
+        records = [row for row in previous[0].splitlines() if row.startswith((REVIEW_PREFIX, HISTORY_PREFIX))]
+        if records:
+            block = block.replace(BLOCK_END, "\n".join(records) + "\n" + BLOCK_END)
     if _RE_BLOCK.search(meta_text):
         return _RE_BLOCK.sub(lambda _m: block, meta_text, count=1)
     m = _RE_META_SECTION2.search(meta_text)
@@ -490,7 +732,9 @@ def render_text(status: GoalStatus) -> str:
     out: list[str] = []
     out.append("章の状態")
     for c in status.chapters:
-        out.append(f"  第{c.chapter}章  {STATE_LABEL[c.state]}  {_scene_summary(c)}")
+        route = ROUTE_LABEL.get(c.route, ROUTE_LABEL[ROUTE_METRON])
+        extra = "" if c.route == ROUTE_CONVENTIONAL else f"  {_scene_summary(c)}"
+        out.append(f"  第{c.chapter}章  {STATE_LABEL[c.state]}  {route}{extra}")
         for s in c.scenes:
             if s.state != DONE:
                 out.append(f"      {s.scene_id}: {STATE_LABEL[s.state]}（{s.detail}）")
@@ -511,6 +755,139 @@ def render_text(status: GoalStatus) -> str:
     return "\n".join(out)
 
 
+def review_blockers(work: Path, request: dict) -> dict[str, list[str]]:
+    """通常の goal の終了コードとは独立して、対象章を漏れなく確認する。"""
+    import novel_pending_work as pending
+
+    first, last = request["first"], request["last"]
+    if not 1 <= first <= last:
+        raise ValueError("登録済みの章範囲が不正")
+    result = pending.collect(work)
+    reasons = []
+    project = list(result.errors)
+    records = []
+    for item in result.chapter_items:
+        if item.chapter is None or first <= item.chapter <= last:
+            reasons.append(item.source)
+    project.extend(item.source for item in result.work_items if item.kind == "chapter_arrange")
+    scope = range(first, last + 1)
+    status = evaluate(work, chapter_range=scope)
+    for check in status.checks:
+        if check.status != MET:
+            bucket = project if check.name == "プロジェクト検査" else reasons
+            bucket.append(check.name + " " + check.detail)
+    if request["fair_copy"]:
+        from novel_meta_char_table import extract_table_section, parse_status_map
+
+        text = (work / "_meta.md").read_text(encoding="utf-8-sig")
+        states = parse_status_map(extract_table_section(text) or "")
+        current = _RE_CURRENT_CHAPTER_ITEM.search(text)
+        for n in scope:
+            # 従来の単章判定は最新章のみ。範囲の過去章は章別表を使う。
+            is_current = current and int(current[1]) == n
+            if is_current:
+                state = read_fair_copy_status(text, n)
+                if state == UNMET:
+                    reasons.append(f"第{n}章は清書未完了")
+                elif state != MET:
+                    records.append(f"第{n}章の清書済を判定不能。現在の章・項の状態を確認")
+            if n in states:
+                token = _fair_copy_token(states[n])
+                if token in _FAIR_COPY_UNMET:
+                    reasons.append(f"第{n}章の章別文字数表は清書未完了")
+                elif token not in {"清書済", "清書"}:
+                    records.append(f"第{n}章の清書済を判定不能。章別文字数表の状態を確認")
+            elif not is_current:
+                records.append(f"第{n}章の清書済を判定不能。清書の実績を確認し、章別文字数表に状態を記録")
+    if request["chars"] is not None:
+        lo, hi = request["tolerance"]
+        files = _chapter_text_files(work)
+        for n in scope:
+            total = _chapter_chars(files.get(n, []))
+            if not int(request["chars"] * lo) <= total <= int(request["chars"] * hi):
+                reasons.append(f"第{n}章の字数 {total}字")
+    return dict(blockers=reasons, project_blockers=project, record_issues=records)
+
+
+def chapter_review(work: Path, args, tolerance) -> int:
+    """完了後の相談の受付・確認・終了。比較と採否はスキルで扱う。"""
+    from contextlib import nullcontext
+    from novel_meta_check import _StoryReflectionGuard, MetaError
+    from story_reflection_op import atomic_write_bytes
+
+    path = work / "_meta.md"
+    try:
+        with _StoryReflectionGuard(work) if args.write_meta else nullcontext():
+            raw = path.read_bytes()
+            text = raw.decode("utf-8")
+            if (text.count(BLOCK_BEGIN) != text.count(BLOCK_END) or text.count(BLOCK_BEGIN) > 1
+                    or (BLOCK_BEGIN in text and not _RE_BLOCK.search(text))):
+                raise ValueError("goal の状況枠の欠落・重複を確認")
+            line = review_line(text)
+            entries = [row for row in text.splitlines() if row.startswith(REVIEW_PREFIX + "{")]
+            if entries != ([line] if line else []):
+                raise ValueError("章構成相談の記録が重複または goal 枠の外にあります")
+            request = json.loads(line[len(REVIEW_PREFIX):]) if line else None
+            if line and (not isinstance(request, dict) or request.get("state") not in {"待機中", "提示済み", "取消済み"}):
+                raise ValueError("章構成相談の状態が不明")
+            if args.review_request:
+                first, last = args.review_request
+                focus = (args.review_focus or "").strip()
+                if not 1 <= first <= last or len(focus.splitlines()) != 1 or "<!--" in focus:
+                    raise ValueError("執筆する章の範囲と一行の相談内容を指定してください")
+                if args.chars is not None and not (args.chars > 0 and 0 < tolerance[0] <= tolerance[1] < float("inf")):
+                    raise ValueError("字数と許容帯を確認してください")
+                if request and request["state"] == "待機中":
+                    raise ValueError("待機中の相談があります。既存の依頼を確認してください")
+                design = work / "design_specification.md"
+                if design.is_file():
+                    from novel_migration_audit import parse_chapter_blocks
+                    from work_format import visible_markdown
+
+                    chapters, _ = parse_chapter_blocks(visible_markdown(design.read_text(encoding="utf-8-sig")))
+                    if chapters and last > max(chapters):
+                        raise ValueError(f"執筆範囲が設計の最終章（第{max(chapters)}章）を超えています")
+                request = dict(id=uuid.uuid4().hex[:12], state="待機中", first=first, last=last,
+                               focus=focus, fair_copy=args.require_fair_copy, chars=args.chars,
+                               tolerance=tolerance)
+            else:
+                key = args.review_check or args.review_done or args.review_cancel
+                if not request or request["id"] != key or request["state"] != "待機中":
+                    raise ValueError("このIDで待機中の相談はありません")
+                if args.review_cancel:
+                    request["state"] = "取消済み"
+                else:
+                    reasons = review_blockers(work, request)
+                    if any(reasons.values()):
+                        print(json.dumps(dict(request=request, **reasons), ensure_ascii=False))
+                        return 2 if reasons["record_issues"] else 1
+                    if args.review_done:
+                        request["state"] = "提示済み"
+            if args.write_meta:
+                entry = REVIEW_PREFIX + json.dumps(request, ensure_ascii=False)
+                existing = _RE_BLOCK.search(text)
+                if line:
+                    if args.review_request:
+                        entry = HISTORY_PREFIX + line[len(REVIEW_PREFIX):] + "\n" + entry
+                    if existing is None:
+                        raise ValueError("goal の状況枠の欠落・重複を確認")
+                    block = existing[0].replace(line, entry, 1)
+                else:
+                    block = existing[0] if existing else render_meta_block(evaluate(work, project_check=False))
+                    block = block.replace(BLOCK_END, entry + "\n" + BLOCK_END)
+                if "\r\n" in text:
+                    block = block.replace("\r\n", "\n").replace("\n", "\r\n")
+                updated = apply_meta_block(text, block)
+                if path.read_bytes() != raw:
+                    raise ValueError("進捗の外部変更を確認してください")
+                atomic_write_bytes(path, updated.encode("utf-8"))
+            print(json.dumps(request, ensure_ascii=False))
+            return 0
+    except (OSError, ValueError, KeyError, TypeError, MetaError) as exc:
+        print(f"章構成相談の記録を確認してください {exc}", file=sys.stderr)
+        return 2
+
+
 def main(argv: list[str] | None = None) -> int:
     from console_io import configure_stdio_utf8
 
@@ -519,12 +896,33 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("work_dir", help="novels/NNN_作品名")
     p.add_argument("--chapter", type=int, help="達成判定の対象章（省略時は全章）")
     p.add_argument("--chars", type=int, help="仕上がり目標字数（--chapter と併用）")
+    p.add_argument(
+        "--require-fair-copy",
+        action="store_true",
+        help="清書済を達成条件に足す（章の清書済が読めないときは判定不能）",
+    )
     p.add_argument("--tolerance", default="0.97,1.03", help="字数の許容帯（下限,上限の倍率）")
     p.add_argument("--no-project-check", action="store_true", help="プロジェクト検査を省く")
     p.add_argument("--json", action="store_true", help="JSON で出力")
     p.add_argument("--write-meta", action="store_true", help="_meta.md の自動生成ブロックを更新する")
+    review = p.add_mutually_exclusive_group()
+    review.add_argument("--review-request", type=int, nargs=2, metavar=("FIRST", "LAST"), help="完了後の相談を登録する執筆範囲")
+    review.add_argument("--review-check", metavar="ID", help="相談前に対象章の達成を読み取り確認")
+    review.add_argument("--review-done", metavar="ID", help="比較の提示済みを記録")
+    review.add_argument("--review-cancel", metavar="ID", help="相談の取消を記録")
+    p.add_argument("--review-focus", help="比較する範囲と観点")
     args = p.parse_args(argv)
-    if args.chars is not None and args.chapter is None:
+    review_mode = any((args.review_request, args.review_check, args.review_done, args.review_cancel))
+    if args.review_focus and not args.review_request:
+        p.error("--review-focus は --review-request と併用してください")
+    if review_mode:
+        if args.write_meta == bool(args.review_check):
+            p.error("相談の記録は --write-meta が必要です。--review-check は読み取り専用です")
+        if args.chapter is not None or args.no_project_check:
+            p.error("相談では登録した範囲とプロジェクト検査を使います")
+        if not args.review_request and (args.chars is not None or args.require_fair_copy or args.tolerance != "0.97,1.03"):
+            p.error("完了条件は相談の登録時に指定してください")
+    if args.chars is not None and args.chapter is None and not args.review_request:
         p.error("--chars には --chapter が必要です")
 
     work = Path(args.work_dir)
@@ -537,12 +935,16 @@ def main(argv: list[str] | None = None) -> int:
         print("ERROR: --tolerance は 0.97,1.03 の形で指定してください", file=sys.stderr)
         return 2
 
+    if review_mode:
+        return chapter_review(work, args, (lo, hi))
+
     status = evaluate(
         work,
         chapter=args.chapter,
         chars=args.chars,
         tolerance=(lo, hi),
         project_check=not args.no_project_check,
+        require_fair_copy=args.require_fair_copy,
     )
     if args.write_meta:
         if not write_meta(work, status):

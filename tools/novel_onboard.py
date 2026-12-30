@@ -28,8 +28,9 @@ _TOOLS_DIR = Path(__file__).resolve().parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
-from novel_code_allocate import scan_novels  # noqa: E402
+from novel_code_allocate import parse_folder_name, scan_novels  # noqa: E402
 from novel_scaffold import bootstrap_novel   # noqa: E402
+from novel_meta_check import MetaError, create_initial_meta  # noqa: E402
 from inspection_bootstrap import (          # noqa: E402
     InspectionBootstrapError,
     decision_label,
@@ -41,8 +42,6 @@ from novel_status import (                  # noqa: E402
     _run_project_check,
     determine_next_step,
 )
-
-_NOVEL_FOLDER_RE = re.compile(r"^(\d+)_(.+)$")
 
 _W = 52
 
@@ -73,9 +72,16 @@ def resolve_target(raw: str, root: Path) -> tuple[int, Path]:
     # novels/ 配下のパスとして解釈できるか試みる
     if "/" in raw or "\\" in raw or (p.parts and p.parts[0] == "novels"):
         resolved = (root / p).resolve() if not p.is_absolute() else p.resolve()
-        m = _NOVEL_FOLDER_RE.match(resolved.name)
-        if m:
-            return int(m.group(1)), resolved
+        parsed = parse_folder_name(resolved.name)
+        if parsed:
+            if parsed.branch and not resolved.exists():
+                # 改訂枝は新規作品として起こさない（元から複製する）
+                raise ValueError(
+                    f"改訂枝 {resolved.name} はまだありません。新規作品としては起こしません。\n"
+                    f"元から分岐するときは: uv run python tools/novel_branch.py fork "
+                    f"--from novels/<{parsed.digits}_元フォルダ>（既定で dry-run）"
+                )
+            return parsed.code, resolved
         # パスが与えられたが NNN_ 形式でない → エラー
         raise ValueError(
             f"フォルダ名が 'NNN_タイトル' 形式ではありません: {resolved.name}\n"
@@ -123,9 +129,29 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="新規作品の CHRONOS（省略時: 休止中・既定 OFF。ON は METRON も ON のときだけ）",
     )
+    p.add_argument(
+        "--character-preview",
+        choices=("IMAGE", "TAG", "OFF"),
+        default=None,
+        help="本編起草前の人物プレビュー（省略時: 未応答・既定 OFF）",
+    )
+    p.add_argument(
+        "--character-preview-scope",
+        choices=("MAIN", "ALL"),
+        default=None,
+        help="人物プレビューの対象範囲（IMAGE/TAG の省略時は MAIN。OFF では書かない）",
+    )
     args = p.parse_args(argv)
     metron_value = args.metron or default_for("METRON").value
     chronos_value = args.chronos or default_for("CHRONOS").value
+    preview_mode = (args.character_preview or "OFF").upper()
+    if preview_mode == "OFF" and args.character_preview_scope is not None:
+        print(
+            "error: CHARACTER_PREVIEW が OFF（または未指定）のときは --character-preview-scope を指定できません",
+            file=sys.stderr,
+        )
+        return 2
+    preview_scope = None if preview_mode == "OFF" else (args.character_preview_scope or "MAIN")
     try:
         validate_layer_pair(args.metron, args.chronos)
     except InspectionBootstrapError as error:
@@ -152,7 +178,8 @@ def main(argv: list[str] | None = None) -> int:
         inspection_decision = (
             "（"
             f"METRON={decision_label(args.metron)}、"
-            f"CHRONOS={decision_label(args.chronos, name='CHRONOS')}"
+            f"CHRONOS={decision_label(args.chronos, name='CHRONOS')}、"
+            f"CHARACTER_PREVIEW={decision_label(args.character_preview, name='CHARACTER_PREVIEW')}"
             "）"
         )
     print(
@@ -160,10 +187,17 @@ def main(argv: list[str] | None = None) -> int:
         f"METRON={metron_value}, CHRONOS={chronos_value}"
         + inspection_decision
     )
+    if is_new_target:
+        scope_part = f", SCOPE={preview_scope}" if preview_scope else ""
+        print(
+            "  人物確認   : "
+            f"CHARACTER_PREVIEW={preview_mode}{scope_part}"
+            f"（{decision_label(args.character_preview, name='CHARACTER_PREVIEW')}）"
+        )
 
     if args.dry_run:
         if is_new_target:
-            print("  作成予定: config.md（検査レイヤ設定）、_work/metron/・chronos/（ON の場合）")
+            print("  作成予定: config.md（検査レイヤ設定・META_FORM の印）、_meta.md（必須見出しのそろった形）、_work/metron/・chronos/（ON の場合）")
         else:
             print("  既存フォルダ: config.md と検査レイヤ設定は変更しません。")
         print(f"\n  [dry-run] 上記フォルダを作成して scaffold を実行します。")
@@ -176,7 +210,16 @@ def main(argv: list[str] | None = None) -> int:
     # ── フォルダ作成 + scaffold
     # 新規作成の判定と初期設定を同じ所有者に結び付ける。別プロセスが先に
     # 同じ作品フォルダを作った場合は、既存作品として設定を変更しない。
+    creation_version: str | None = None
     if is_new_target:
+        from work_format import load_versions
+        import yaml
+
+        try:
+            creation_version = next(reversed(load_versions()))
+        except (ValueError, OSError, yaml.YAMLError) as error:
+            print(f"error: 作品版の定義を読み込めません: {error}", file=sys.stderr)
+            return 2
         try:
             novel_dir.mkdir(parents=True, exist_ok=False)
         except FileExistsError:
@@ -187,15 +230,29 @@ def main(argv: list[str] | None = None) -> int:
     try:
         actions = bootstrap_novel(novel_dir, root)
         if is_new_target:
+            novel_parsed = parse_folder_name(novel_dir.name)
+            if novel_parsed is None:
+                print(f"error: 作品フォルダ名の規則外です: {novel_dir.name!r}", file=sys.stderr)
+                return 2
             actions.extend(
                 initialize_new_layers(
                     novel_dir,
                     novel_code,
-                    novel_dir.name.partition("_")[2],
+                    novel_parsed.title,
                     metron=args.metron,
                     chronos=args.chronos,
+                    character_preview=args.character_preview,
+                    character_preview_scope=args.character_preview_scope,
                 )
             )
+            # _meta.md は手で一から書かず、必須見出しのそろった形で始める（既存は書き換えない）
+            meta_path, meta_status = create_initial_meta(novel_dir, creation_version=creation_version)
+            actions.append((meta_path.name, meta_status))
+            from character_preview import offer_status
+            offer_status(novel_dir, preview_mode if args.character_preview else "default")
+    except MetaError as e:
+        print(f"error: _meta.md の作成失敗: {e}", file=sys.stderr)
+        return 2
     except FileNotFoundError as e:
         print(f"error: scaffold 失敗: {e}", file=sys.stderr)
         return 2

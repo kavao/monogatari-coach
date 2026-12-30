@@ -188,6 +188,24 @@ def _cmd_check(args: argparse.Namespace) -> int:
     return result.exit_code
 
 
+def _cmd_revision(args: argparse.Namespace) -> int:
+    """Only explicitly requested semantic edits participate in this test."""
+    try:
+        before = json.loads(args.before.read_text(encoding="utf-8-sig"))
+        now = current_hashes(args.novel_dir)
+        if not isinstance(before, dict) or any(
+            not re.fullmatch("[a-f0-9]{64}", str(before.get(name, ""))) for name in SETTING_FILES
+        ):
+            raise ValueError("改稿前の設定ハッシュが不正です")
+    except (OSError, ValueError) as exc:
+        print(f"判定不可: {exc}", file=sys.stderr)
+        return 2
+    if not any(before[name] != now[name] for name in args.direct):
+        print("設定への直接変更なし")
+        return 0
+    return _cmd_check(args)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="設定監査の鮮度チェック（設定3点のハッシュ比較）")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -196,6 +214,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_hash.add_argument("novel_dir", type=Path, help="作品フォルダ（novels/NNN_作品名）")
     p_hash.add_argument("--json", action="store_true", help="JSON で出す")
     p_hash.set_defaults(func=_cmd_hash)
+
+    revision = sub.add_parser("revision", help="直接改稿した資料の変更と監査の鮮度を確認")
+    revision.add_argument("novel_dir", type=Path)
+    revision.add_argument("--before", type=Path, required=True)
+    revision.add_argument("--direct", nargs="+", choices=SETTING_FILES, required=True)
+    revision.set_defaults(func=_cmd_revision, json=False)
 
     p_check = sub.add_parser("check", help="最新の設定監査と現在の設定3点を比べる")
     p_check.add_argument("novel_dir", type=Path, help="作品フォルダ（novels/NNN_作品名）")

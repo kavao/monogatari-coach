@@ -104,6 +104,22 @@ def load_meta_yaml(novel_dir: Path) -> dict[str, Any] | None:
     return data
 
 
+def resolve_precise_set(novel_dir: Path, key: str) -> list[dict[str, Any]]:
+    meta = load_meta_yaml(novel_dir) or {}
+    config = meta.get("novelai")
+    sets = config.get("precise_reference_sets") if isinstance(config, dict) else None
+    items = sets.get(key) if isinstance(sets, dict) and key.strip() else None
+    if not isinstance(items, list) or not items:
+        raise ValueError("精密参照セットが未登録または空です")
+    result = []
+    for item in items:
+        path = item.get("path") if isinstance(item, dict) else None
+        if not isinstance(path, str) or not path.strip():
+            raise ValueError("精密参照セットに画像 path が必要です")
+        result.append({**item, "path": (novel_dir / path).resolve().as_posix()})
+    return result
+
+
 def _as_bool(value: Any, *, field: str, path: Path) -> bool:
     if isinstance(value, bool):
         return value

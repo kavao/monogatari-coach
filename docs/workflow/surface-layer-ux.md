@@ -10,6 +10,10 @@ Monogatari Coach の**入口を薄くする**ための設計メモです。詳�
 
 ## 現行の入口（実装済み）
 
+### Friendly 入口（チャット）
+
+短い指示（「続きを」「この章、仕上げて」）で1章分の評価・直し・清書まで通す扱いです。操作の説明は [Friendly 入口と1章の仕上げ](friendly-entry.md) を参照してください。
+
 ### 作品ダッシュボード
 
 [`novel_status.py`](../tools/index.md) の `--next` で、ファイルシステムの状態から次モード（Plan / Tag / Writing / 題字ロゴ / 出版 lock・proof 等）を1行表示します。`book.yaml` がある作品では、題字ロゴ不足・`cover.yaml` 未整備・lock 未作成・reader-proof 未生成を優先して案内します。

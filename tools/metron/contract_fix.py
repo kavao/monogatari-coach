@@ -12,6 +12,8 @@ import unicodedata
 
 from pydantic import Field
 
+from fixed_dialogue import preserves_dialogue
+
 from .calibrate import ModelCalibration
 from .models import BeatPlan, MetricsDocument, SpansDocument, StrictModel
 
@@ -91,7 +93,7 @@ def contract_fix_impl(
             if checkpoint:
                 checkpoint(dict(texts))
             candidate = dispatch("regenerate", beat_id, prompt)
-            if candidate.strip():
+            if candidate.strip() and preserves_dialogue(strip_generation_markers(candidate), by_id[beat_id].fixed_dialogue):
                 texts[beat_id] = strip_generation_markers(candidate)
                 regenerated.append(beat_id)
                 accepted = True

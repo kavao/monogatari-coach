@@ -17,10 +17,10 @@ METRON の V1 自動修復を使うときは、次の順序を守る。
 
 1. `SceneContract`、`BeatPlan`、本文アンカーと `<METRON 場面>/` の対応を確認する。
 2. `config/metron_models.yaml` の対象モデルが `calibrated: true` で、`span_ratios` と `budget_ratios` を分離した承認済み閾値を持つことを確認する。未承認の設定で V1 判定へ進まない。
-3. マーカー付き draft を `analyze` し、`metrics` / `spans` / `regression` を保存してから `classify` する。`GenerationTruncated` は自動修復しない。`TooShort` は分量バー（シーン `chars_floor`、Beat `chars_hint`）の未達であり、Deepen のみで自動修復する。
+3. マーカー付き draft を `analyze` し、`metrics` / `spans` / `regression` を保存してから `classify` する。`GenerationTruncated` は自動修復しない。`TooShort` は分量バー（シーン `chars_floor`、Beat `chars_hint`）の未達を記録する指摘で、起草と修復の段では自動修復しない。直すのは明示の Deepen と全体の深化だけ（本書「文章の伸縮（清書・規定量調整）の詳細」）。
 4. provider を接続する場合は、ユーザー承認済みのコールバックだけを `repair_scene()` へ注入する。METRON が認証情報を読み込んだり、承認なしに外部送信したりしない。
-5. `BeatMissing` は単独再生成、計画下限未達の `BeatThin` と `TooShort` は Expand / Deepen、`EndingRush` は末尾 Beat の単独再生成とする（修復の途中で床に届いたら末尾は作り直さず `ENDING_RUSH_ADVISORY` として報告する。明示指定は除く）。校正典型値だけの `BeatThin` は自動修復しない。EndingRush の末尾へ先に Expand を適用しない。`TooShort` を末尾再生成の根拠にしない。指示目標は床以上に出す。
-6. 修復後は Beat マーカーを保持した連結校正を1回だけ行い、校正後の正規化本文を再計測する。元文残存率未達、校正による短縮、マーカー破損、Beat 順の入れ替え、同一本文の Deepen、新規文の同義反復は適用せず著者提示へ戻す。シーン `TooShort` は床に届くまで複数 Beat を Deepen する。
+5. `BeatMissing` は単独再生成、計画下限未達の `BeatThin` は Expand / Deepen（保存は止めない）、`EndingRush` は末尾 Beat の単独再生成とする（修復の途中で床に届いたら末尾は作り直さず `ENDING_RUSH_ADVISORY` として報告する。明示指定は除く）。校正典型値だけの `BeatThin` は自動修復しない。EndingRush の末尾へ先に Expand を適用しない。`TooShort` を末尾再生成の根拠にしない。指示目標は床以上に出す。
+6. 修復後は Beat マーカーを保持した連結校正を1回だけ行い、校正後の正規化本文を再計測する。元文残存率未達、校正による短縮、マーカー破損、Beat 順の入れ替え、同一本文の Deepen、新規文の同義反復は適用せず著者提示へ戻す。明示の Deepen では、場面の床に届くまで複数 Beat を Deepen する。
 7. 採用稿を `FINAL.md` へ保存するときは Beat / fact マーカーを除去し、既存の `FINAL.md` を上書きしない。`FINAL.md` だけでは本文完了にしない。本文正本へ反映する場合、writing_bridge 経路は `publish`、従来経路は本文出力スキルの完了条件を満たす。
 
 ## CHRONOS P0 検査手順
@@ -46,7 +46,7 @@ CHRONOS の順序検査を使うときは、次を守る。
 1. `_meta.md` の「検査レイヤの予定」に、今の値・ON にする時期・計測対象の開始章を書く。
 2. ON にするときは config.md の METRON を ON にし（CHRONOS は休止中なので OFF のままでよい。ON にするなら `chronos/` を `chronos_cli.py init` で用意する）、`_work/metron/`（以前の作品は `_metron/`）を用意して `novel_project_check --check-inspection-layers` を実行する。
 3. 下書き期の章を当面計測しないときは、基本情報表に `| METRON_FROM | N |`（N は1以上の章番号）を置く。第N章より前は「計測対象外（下書き期）」として未計測ゲートから外れる。洗練の対象を広げるときは N を下げるか行を消す。値が整数でない・重複するときは設定エラー。
-4. 後追い計測: 既稿から章の出来事を変えずに契約・Beat を起こし（指示目標は既稿の分量を基準にする）、執筆接続の作業フォルダ（`_work/writing/`。古い作品は `_writing/`）側にマーカー付きの作業稿を作って `prepare --allow-publish` → `receive` → `inspect` → 必要なら修復 → `publish`（既存の非空本文は heading で当該章を置き換える）。`_novel_text` にマーカーを後付けしない。`publish` 後はストーリー反映を行う。
+4. 後追い計測: 既稿から章の出来事を変えずに契約・Beat を起こし（指示目標は既稿の分量を基準にする）、執筆接続の作業フォルダ（`_work/writing/`。古い作品は `_writing/`）側にマーカー付きの作業稿を作って `prepare --allow-publish` → `receive` → `inspect` → 必要なら修復 → `publish`（既存の非空本文は heading で当該章を置き換える）。`_novel_text` にマーカーを後付けしない。METRON ON の `receive` は Beat の印の無い稿を受け取らずに止め、本文が同じ印つきの稿（`<METRON 場面>/marked.*.md`・`adopted.*.md`）があればその名前を出す。後追い計測ではまずそれを使い、無ければ `locate-quote` で印を置き直す。印の無い稿が古い run に残っていれば、検査の報告に `BEAT_MARKERS_ABSENT` が出る。`publish` 後はストーリー反映を行う。
 5. CHRONOS のイベントは、洗練する章から順に登録する（全章を一度に登録しない）。未登録の章は従来どおり「未確認」で、矛盾にしない。
 6. ON → OFF に戻すときは、active な run・修復を `repair-finish` などで閉じてから切り替える。閉じられないときは OFF にせず報告する。
 
@@ -56,11 +56,69 @@ CHRONOS の順序検査を使うときは、次を守る。
 
 ON の新規場面は「執筆接続の起動判定」に従い `prepare` から始める。以下の METRON / CHRONOS 手順は、既稿の欠落表示と後追い計測に使う。METRON: ON では、既稿は契約・Beat・マーカー不足を「未計測／要対応」として残し、後追いは契約・Beat を補ってから `prepare` → `receive` → `inspect` で計測する。マーカーを `_novel_text` に後付けしない。CHRONOS: ON では、無ければ chronos/ を初期化し、既存イベントを check する。`extract_gate` を設定した作品は、provider を呼ばない `chronos extract` で外部作成済み候補文書を検証・照合し、作者承認後にイベントへ反映できる。ゲート未設定作品は従来どおり原稿から抽出しない。当該章のイベント手入力も引き続き使える。対象場面に有効イベントが無いまま writing_bridge を inspect した場合は、`CHRONOS_NO_SCENE_EVENTS` を非ブロッキング警告として report に残し、`chronos_registered: success` とみなさない。ゲート設定時に順序比較できないイベント対がある場合は、`CHRONOS_ORDER_UNCONFIRMED` と辺数を report に記録するが、inspect を失敗させない。AUDIT_LOG: OFF では `_workingspace/log/` への自動追記を行わない。日記は対象外である。ハッシュ一致の active run がある場面では、同じ版の analyze / check を重ねず `writing_bridge` の inspect に任せる。
 
+## 本編起草前の人物プレビュー（CHARACTER_PREVIEW）
+
+計画: `_workingspace/plans/20261221_friendly-character-preview.md`。手順はスキル `character-preview`。
+
+**config の行**: 作品の config.md の「## 基本情報」表に `| CHARACTER_PREVIEW | IMAGE / TAG / OFF |` を置く。IMAGE / TAG のときは `| CHARACTER_PREVIEW_SCOPE | MAIN / ALL |` も置く（省略時 MAIN。OFF で SCOPE 行がある場合は設定エラー）。行なし・新規未応答は OFF（「未応答・既定 OFF」）。未知値・重複・読込失敗は設定エラー。既存作品への一括追記はしない。改訂枝は設定値だけ継承し、`_work/character_preview/` は写さない。既稿がある枝では自動起動しない。
+
+- Gate A ∧ Gate B のあと、初回の本編草稿が無いときだけ。企画だけの依頼では次の作業として案内して止まる。章の途中作業が先。Friendly の未応答 OFF と行なしは `character-preview` の offer で一度案内し、明示 OFF は通常の執筆前確認へ進む。
+- MAIN は proposal.md の人物紹介と character.md の役割から候補を挙げ、作者に追加・除外を確認する。ALL は character.md に個別設定のある全員。新しい必須欄は設けない。
+- TAG と IMAGE は `000_base`（solo なし、danbooru_tags に人名なし）、必要な 000番台、汎用100番台を揃える。手修正は保ち、競合は差分の採否を待つ。TAG は照合までで完了し画像生成を呼ばない。
+- IMAGE は通常衣装の全身立ち絵を一人一枚。`--only-char` と `--variant-id` を一つずつ。V5 精密参照とペア指定は使わない。dry-run の `resolved_model`（本番と同じ別名解決。外部照会なし）が無いときは承認に進まない。
+- 実行直前に同一接頭辞のファイルと内容ハッシュを記録する。終了コード 0 かつ今回の出力と特定できる新規・更新が1枚のときだけ成功。既存だけ・複数・中断は要確認（自動再試行しない）。個別失敗（exit 4/5）は次の承認済み人物へ進み、認証・課金・共通設定・原因不明は後続を止める。生成先を自動切替しない。
+- 進行は `_work/character_preview/state.json`（NEW_ONLY）。`_meta.md` の次回タスクは案内に使う。TAG の tags_ready、IMAGE の complete、明示 skipped は終了扱い（途中作業に載せない。スキップで設定値は変えない）。記録が無ければ設定から開始し、読込エラーは未着手とみなさない。
+- 作者が採用した特徴だけを character.md へ残す。画像に偶然現れた特徴は足さない。確認完了またはスキップのあと「続きを書いて」は通常の執筆前確認へ戻る。
+
+## 章末ステータスの表示（CHAPTER_STATUS）
+
+計画: `_workingspace/plans/20261121_chapter-status-display.md`。
+
+**config の行**: 作品の config.md の「## 基本情報」表に `| CHAPTER_STATUS | OFF / SYNOPSIS / TEXT |` を置く。`TEXT` のときは `| CHAPTER_STATUS_STYLE | <型の ID> |` も置く（型は `notice_log`・`status_window`・`diff`・`experience_log`・`card`。`_how_to.example/status_display.md`）。行なしは `SYNOPSIS`。未知の値・重複・`TEXT` で型なし・`TEXT` 以外で型あり、は設定エラー。新規作品は `SYNOPSIS` と書く（`novel_onboard.py`）。既存作品の行は書き換えない。
+
+| 値 | 設計・あらすじの章末 | 本文の章末 | 本文の地の文・台詞 |
+|---|---|---|---|
+| `OFF` | 書かない（変化は章出来事の文に溶かす） | 書かない | 数値のステータスを書かない |
+| `SYNOPSIS`（既定） | 「状態変化・関係変化」欄を置く。数値を書いてよい | 書かない | 数値のステータスを書かない。変化は身体の実感・行動・人間関係で書く |
+| `TEXT` | `SYNOPSIS` と同じ欄（本文のブロックの元） | 印で囲んだブロックを一つ置く | 数値のステータスを書かない |
+
+- 「数値のステータス」は能力値・レベル・好感度などを「N/100」「Lv.N」のように数値で示すもの。作中の道具が測った結果を人物が読み上げる場面は、世界の設定にあれば地の文の描写として扱う。ブロックにも通知にも章番号や作者の目線の言葉を書かない。
+- **Gate A での勧め**: ジャンル軸が異世界・迷宮・ゲームに当たる作品では、「本文の章末にも出せる」ことを型の候補2〜3個と一緒に一度だけ示す。義務にはしない。返事がなければ「未応答・既定 SYNOPSIS」と記録する。ほかのジャンルでは尋ねず、作者が求めたときだけ `TEXT` にする。
+
+**作品の正本 `status_display.md`**: 作品フォルダ直下に置く。`TEXT` の作品と本文内の通知を使う作品では必須、`SYNOPSIS` で数値を扱う作品は任意。`uv run python tools/novel_status_display.py init novels/<作品> --style <ID>` で葉のテンプレートを写して作り（既存は上書きしない）、作品向けに書き換える。写したあとは葉の改訂で書き換えない。節は「書式」「項目の定義」「本文内の通知」「台帳」の四つ。`design_specification.md` には型の ID と参照だけを書く。
+
+- **台帳**は各章が終わった時点の値を書き、`novel-story-reflection` が更新する。チャットモードの作品では `_chat/state/*.md` の現在値を写さず、その章に当たるセッションの `[STATE UPDATE]` を章の終わりの位置までたどって決める。たどれない項目は「未確認」と書き、推測で埋めない。
+
+**本文の章末ブロック（`TEXT`）**:
+
+```markdown
+<!-- status:begin -->
+（status_display.md の「書式」に従う中身）
+<!-- status:end -->
+```
+
+- 論理上の一章につき一つ。章が完了したとき（全項・全場面がそろったとき）に、その章で項番号がいちばん大きいファイルの末尾へ置く。途中の項だけの段階では置かず、値は台帳にだけ書く。
+- 章の完了後に項を足して最後のファイルが変わったら、作者に確かめてからブロックを移す。移動は記録（`work_paths.py` の組 `status_moves`）を書く → 移動先に書く → 移動元から外す → 記録を完了にする、の順で、止まったら記録の段階から再開する。再開では、書く前と段階を進める前に、移動元・移動先の両方に記録と違うブロックが無いことを確かめ、移動元から外す前と完了にする前に移動先に記録どおりのブロックがあることを確かめ直し、完了にする前には移動元にブロックが残っていないことも確かめる。どちらかが崩れていれば書き込まずに止める（作者へ報告する）。記録があり両方のハッシュが同じ重複は「移動中」でエラーにしない。
+- 章の完了は `novel_status_display.py check` が推測しない。章完了の手順の最後で `check novels/<作品> --completed-chapter N` を呼び、欠落はその章でだけ判定する。章を渡さない `check` は、記録のない重複をエラー、最後のファイル以外にあるものを WARN にする。どちらの `check` も、ブロックと台帳の値を機械で確かめられる範囲だけ照らし合わせて WARN にする（台帳の項目名がブロックの行に出ているのにその行に台帳の値が無い、差分の行は「→」のあとの新しい値で見る、台帳の項目が「項目の定義」に無い）。項目名がブロックに出ていない値と、経験ログのような数値でない記述の意味の照合は、一貫性監査（text）で読む。
+- 本文の編集範囲はブロックの手前まで。追記はブロックの直前に入れ、場面の差し替えはブロックの始まりで切る。ブロック自体は明示したときだけ置き換える。METRON ON の作品では `prepare --request-kind status_block` の run（章の最後の場面の組の下）でだけ書き、Beat の検査は通さない。保存前の全文が計測済みであること、ブロックの外が一字も変わらないこと、初回の保存で正本が prepare の時点のままで作業用の候補が receive で記録した候補と同じであること（古い run が新しい更新を上書きしないため）を満たさなければ保存しない。通常の場面の run は、候補に `status:begin` / `status:end` の印があれば receive と publish で拒む（本文内の通知の `status:line` は通す）。保存後のハッシュは report.json に残るので、章は計測済みのまま。METRON OFF の作品では `novel_status_display.py write`（旧版を退避してから）で書く。
+- 字数・METRON の床・清書の増減率・句読点ゲートはブロックを除いて測る（`novel_char_count.py`・`novel_punctuation_metrics.py`）。保存予定全文のハッシュはブロックを含める。lint はブロックの中を検査しない。
+- 中身の値は台帳の章の値と一致させる。食い違いは一貫性監査（text）の指摘にする。
+
+**本文内の通知（作品ごとのカスタム項目）**: 本文の途中の通知（神の告知、窓が開く、文字が流れる、鑑定の結果など）は、`status_display.md` の「本文内の通知」節で作者が定義したときだけ書く。`CHAPTER_STATUS` の値によらない。共通の上限や既定の書式は置かない。
+
+- 節で決める項目は、使うか・主体・出方・届く範囲・きっかけ・やりとり・置き方・書式・頻度の方針。決めていない項目があれば、その作品では本文内の通知を書かない。主体や仕掛けの名前は `world.md` の用語（承認待ち）に登録し、人物と話せる主体は `character.md` にも置く。
+- 定義どおりの通知は「数値を書かない」の例外。独立した行は `<!-- status:line -->` を行頭に付け、字数・句読点の測定から除く。地の文・台詞に織り込む通知は印を付けず本文として数え、書式で決めた括弧で囲んだ部分は lint の `status_number_in_prose` から外す。括弧の無い織り込みは lint の候補に出るが、作者が残してよい。
+- 清書は定義どおりの通知（独立した行も織り込みも）を描写に直さない。定義のない数値だけを描写に直す。一貫性監査（text）は出方・届く範囲・きっかけが定義と食い違わないかを見る。回数は機械で数えない。
+
+**出力**: 紙書籍の組版データ（`tools/book_package/build.py`）は印のコメントを外し、ブロックを `kind: status`、独立した通知の行を `kind: status_line` として渡し、`render.py` が専用の描き方で描く（小さめの字で天から2字下げ、ブロックの前後に細い罫。罫の長さはブロックの文字の高さに合わせ、始まりの罫は最初の列と、終わりの罫は最後の列と同じページに置き、罫だけのページを作らない）。Web 投稿稿は `uv run python tools/novel_web_export.py novels/<作品>` で印を外して `_novel_text_re/` に書き出してから、投稿先ごとの変換（カクヨムのルビなど）を重ねる。
+
+**既存作品の旧形式**: 行なしの作品の本文に、旧形式の章末ブロック（`---` のあとの太字見出しの箇条書き、`（最終ステータス）` の見出しなど）があれば、`novel_project_check` が INFO を出し、`TEXT` / `experience_log` の行を足すか設計へ移すかを勧める。本文は自動で書き換えない。印の付け直しは作者の指示があったときだけ、清書の手順で行う。
+
 ## 作品フォルダの機械の記録
 
 計画: `_workingspace/plans/20261024_work-folder-layout.md`。
 
-- 機械が書く記録（ストーリー反映・執筆接続・METRON・評価の中間）は、新しい作品では `_work/` の下に置く（`_work/story_reflection/`・`_work/writing/<scene_id>/`・`_work/metron/<scene_id>/`・`_work/reader/<YYYYMMDD>/`）。以前からある記録は元の置き場（作品直下の `_story_reflection_op.*`・`_writing/`・`_metron/`・`_reader/_work/`）のまま使う。
+- 機械が書く記録（ストーリー反映・執筆接続・METRON・評価の中間）は、新しい作品では `_work/` の下に置く（`_work/story_reflection/`・`_work/writing/<scene_id>/`・`_work/metron/<scene_id>/`・`_work/reader/<YYYYMMDD>/`）。以前からある記録は元の置き場（作品直下の `_story_reflection_op.*`・`_writing/`・`_metron/`・`_reader/_work/`）のまま使う。新しい置き場だけの組（`structure`・`status_moves`・`additions`・`character_preview`・`chapter_arrange`）も `_work/` の下に置く。章割りの承認範囲と反映状態は `_work/chapter_arrange/<日時>/mapping.md` に記録する。
 - 置き場は組（ストーリー反映の3ファイル、執筆接続の場面、METRON の場面、評価の1日分）ごとに一か所。古い置き場だけにあれば古い置き場、新しい置き場だけにあれば新しい置き場、どちらにも無ければ新しい置き場で始め、両方にあれば `CONFLICT` で止まる。判定は `tools/work_paths.py` に一か所で持ち、各ツールはそれを使う。手でパスを推測したり、ファイルを動かしたりしない。
 - `<METRON 場面>` は `uv run python tools/work_paths.py resolve novels/<作品> metron <scene_id>` が返すフォルダ（新しい場面は `_work/metron/<scene_id>/`、以前からある場面は `_metron/<scene_id>/`）。契約・Beat（`contract.yaml`・`beats.yaml`）はこの中に置いたまま、作者が合意する正本として扱う。
 - 保存済みの記録の中のパス（`_writing/…`・`_metron/…`）は書き換えない。読むときに参照先の組を解決し、照合では置き場によらない形にそろえて比べる。
@@ -78,6 +136,28 @@ ON の新規場面は「執筆接続の起動判定」に従い `prepare` から
   - 「止めて手で書き足す」はしない。`_meta.md` の節を足すのは `ensure-section` だけ。用語集の旧形式から新しい書式への移行の提案（`_how_to.example/world_glossary.md` §2）は、この勧めと同じ回にまとめて一度だけ行う。
   - 移すときは、`novel_work_migrate.py`（機械の記録）と `novel_meta_check.py migrate`（`_meta.md`）を、どちらも `--dry-run` で見せてから実行する。
 
+## 改訂枝（作品分岐）
+
+計画: `_workingspace/plans/20261122_novel-compare-branch.md`。手順はスキル `novel-revision-branch`、CLI は `tools/novel_branch.py`（fork / list / diff）。
+
+- **フォルダ名**: `^(?P<code>\d+)(?P<branch>[a-z])?_(?P<title>.+)$`。枝は数字の直後の英小文字1文字（`051a_タイトル`）。`051ab_`・`051A_` は不正（scan の `invalid_branch`）、`051_a_タイトル` は元（題が `a_タイトル`）。解析は `novel_code_allocate.parse_folder_name()` 一か所で持ち、ほかのツールはそれを使う。
+- **採番**: `next_code` は数字の最大 + 1 のまま。枝は番号を消費しない。重複は同じ code かつ同じ branch のときだけ。同じ code の元が無い枝は `orphan_branches`。
+- **config.md の基本情報表**（枝だけ）: `| branch | a |`・`| parent_ID | 051 または 051a |`・`| branch_reason | revision または compare |`。`novel_ID` は数字のまま。`parent_ID` は直近の親ラベル（無印は数字だけ、枝親は `051a`）。`verify` は、フォルダの枝と `branch` の一致、`parent_ID` の形式と番号の一致、自己参照・循環の禁止、`branch_reason` の値、**直近親フォルダ**の存在を見る（無印の欠落は scan の `orphan_branches` 警告。枝の verify は無印を必須にしない）。無印に `branch` / `parent_ID` 行があればエラー。既存の `| parent_ID | 051 |` はそのまま有効。
+- **層と範囲**:
+
+  | 範囲 | 写す層 |
+  |------|--------|
+  | `skeleton`（骨格） | 作品直下のファイル（圧縮ファイルと出版の lock を除く） |
+  | `skeleton_text`（骨格と本文。既定） | 骨格 ＋ `_novel_text/` |
+  | `full`（全体） | 上に加え `_source_material/`・`references/`・`tag/` `manga/` `illustrations/` `cover/`（画像の実体を除く）・そのほかのフォルダ |
+
+  - どの範囲でも写さない: `_work/`・`_writing/`・`_metron/`・`_story_reflection_op.*`・`_story_work/`・`_reader/_work/`・`_reader/_sr_staging/`・キャッシュ・lock・隠しファイル。
+  - `--include` で明示したときだけ写す: `reader`（`_reader/` の中身）・`backup`（`_novel_text_backup/`）・`images`・`chronos`・`publication`（`book.lock.yaml`・`_publication_output/`）・`archives`。骨格の範囲では `source`・`references` も。
+  - `_novel_text/` と `_reader/` は写さないときも空で用意する。METRON ON なら空の `_work/metron/` だけ用意する。
+- **書くもの**: 枝の config に上の3行を upsert（METRON / CHRONOS / AUDIT_LOG / CHARACTER_PREVIEW は親の値のまま。人物プレビューの進行記録は `_work/` ごと写さない。既稿がある枝では自動起動しない）。枝と親の `_meta.md` の「1. 執筆フェーズ・ステータス」節の中に `### 改訂枝`（`##` の並びは変えない。古い形の `_meta.md` では末尾の `## 改訂枝`）。親の `_meta.md` は `_novel_text_backup/_meta_vNNN.md` へ退避してから1行足す。複製から親への記録まで、ストーリー反映と同じ排他を持つ。親のストーリー反映が途中なら `TRUNK_BUSY` で作らない。親は無印でも既存の改訂枝でもよい。次の枝文字は同じ番号の空き枠（`a`–`z`）であり家系ではない（親子は `parent_ID`）。無印が複数ある番号から無印を親にするときは `AMBIGUOUS_TRUNK`。同じ枝文字のフォルダが複数あるときは `AMBIGUOUS_PARENT`。無印が重複していても、枝をパスで指定しての fork は止めない。止まったあとはスキル `novel-code-allocate` で一方を採番し直し、`config.md` の表と「資料上の別名」を揃えてから分岐する。改訂枝の作成は Gate B の再実施ではない。枝の `_meta.md` に selected・見せ方軸・表現ミックスが無ければ、本文を書く前に契約を入れるかを作者へ確認する。比較用の枝にだけ入れると元との比較条件が変わる。断ったら §3.5 に見送りを残す（手順は `novel-project-readiness`「既存作の現行化」）。枝の `### 改訂枝` には直近親を書き、親が枝ならその `parent_ID` を1ホップ添える。写す前の進捗の記述が親の時点のものであることと、枝に無い層を書く。複製は `novels/.<枝>.forking` に作ってから名前を替える。
+- **差分**（`diff`）: 層 `canon`・`design`・`profile`・`text` ごとに内容差と片方だけのファイル、本文の章別・合計文字数、設計書・人物表の見出し・番号項・欄の数。`_reader/` は件数だけ。
+- **第1版に無いもの**: 枝から元への反映（promote）・章単位の取り込み（absorb）・元から枝への追従。仕様の案は計画書 §6。
+
 ## 執筆接続の起動判定
 
 通常の執筆依頼（「続きを書いて」「この場面をDeepenして」「当該場面を保存して」）は、対象作品のフラグを読んで経路を一つにする。詳細手順はスキル `novel-text-file-output` / `novel-refinement-output` / `novel-story-reflection`。複数章依頼の章境界は `concepts.md` の「完了扱い条件」と本文スキル（清書は `novel-refinement-output` の参照）に従い、経路の短い不変条件は `concepts.md` の「執筆接続（writing_bridge）」に従う。
@@ -85,9 +165,9 @@ ON の新規場面は「執筆接続の起動判定」に従い `prepare` から
 - 両方 OFF（METRON OFF）: writing_bridge run を作らない。本文は従来の `_novel_text` 直接更新。明示 CLI は拒否しない。
 - CHRONOS だけ ON（METRON は OFF）: 設定エラーとして報告し、本文作業を始めない。
 - METRON ON（CHRONOS は ON でも OFF でも）: CHRONOS が OFF なら観測と C1 は skipped（`--from-run` を付けない）。対象場面を確定し、ハッシュ一致の active run が無ければ `prepare`。単一章・複数章・場面追記のどれでも同じで、active run が無いことを理由に従来経路へ落ちない。`prepare` まで進めないターンは `_novel_text` を増やさず「未計測／要対応」で止める。検査は `receive` → `inspect`。同じ版へ `metron_cli.py analyze` / `chronos_cli.py check` を重ねない。
-- Deepen / 局所修復: METRON ON かつ校正済みモデル。シーン床未達、必須修復残り、または `--intent explicit_deepen` のときだけ `repair-begin` → `repair-next` → 候補作成 → `repair-submit`。床到達かつ必須なしの `auto` は `REPAIR_NOT_NEEDED`。`--scope beats` は指定 Beat だけを Deepen する（`BeatMissing` は範囲外でも必須）。発行不能な必須、および適格候補ゼロの `escalated` は `repair-next` のあと `author_stop` で証跡を付けられる。pending job JSON 欠落は `STALE_EVIDENCE`。pending の破棄は `repair-finish`。この間は正本を触らない。修復が active のあいだ C1 未記録は報告して続け、完了後は未記録で止める。速度運用の詳細は `_workingspace/plans/20260912_metron-ops-speed.md`。
-- 正本反映: `--allow-publish` の run だけ `publish --dry-run` のあと `publish`。起草用 run へ後付けしない。ON の場面作業では追加の保存依頼を待たず、修復が terminal になったあと保存用の新 run へ進める。止めの明示があるときだけ止める。保存用は新 run で receive する。未作成または空の正本は selector なし。既存の非空本文だけ heading / scene アンカー / `append`。`inspect --from-run` は CHRONOS ON かつ起草 run に observations があり本文 hash が一致するときだけ。欠落は UNKNOWN_REF。CHRONOS OFF は `--from-run` を付けず C1 は skipped。CHRONOS ON は初回 inspect の前に observations を書き、C1 成功前に正本を書かない。引用座標の下書きは `locate-quote`。inspect と同じ版検証のあと一意一致だけを出し、重複は推測しない。ずれは `STALE_EVIDENCE`。手編集で置換しない。正本ではマーカー除去後の連続空行を段落1つ分に畳む。完了後は `novel-story-reflection`。`publish --dry-run` の句読点 fail は正本を書かない。dry-run の測定対象は `compose_published()` の保存予定全文。本番の句読点は結合後全文を `report.json` に記録し、失敗でも本文は戻さない。未達なら完了報告しない。`inspect` の required と advisory は分けて読む。保存案内は床到達・必須なしに加え、C1 が success または skipped、repair が active でないときに限る。
-- 清書: `novel-refinement-output`。`publish` と重ねない。自動の再計測・イベント更新はしない。ON の作品で清書した章は「計測が古い」になるため、洗練の段階で後追い計測（上の手順4）に載せ直す。
+- Deepen / 局所修復: METRON ON かつ校正済みモデル。必須修復が残る、計画下限未達の `BeatThin` など自動修復の対象が残る、または `--intent explicit_deepen` のときだけ `repair-begin` → `repair-next` → 候補作成 → `repair-submit`。必須も自動修復の対象も無い `auto` は、床に届かなくても `REPAIR_NOT_NEEDED`。`--scope beats` は指定 Beat だけを Deepen する（`BeatMissing` は範囲外でも必須）。発行不能な必須、および適格候補ゼロの `escalated` は `repair-next` のあと `author_stop` で証跡を付けられる。pending job JSON 欠落は `STALE_EVIDENCE`。pending の破棄は `repair-finish`。この間は正本を触らない。修復が active のあいだ C1 未記録は報告して続け、完了後は未記録で止める。速度運用の詳細は `_workingspace/plans/20260912_metron-ops-speed.md`。
+- 正本反映: `--allow-publish` の run だけ `publish --dry-run` のあと `publish`。起草用 run へ後付けしない。ON の場面作業では追加の保存依頼を待たず、修復が terminal になったあと保存用の新 run へ進める。止めの明示があるときだけ止める。保存用は新 run で receive する。未作成または空の正本は selector なし。既存の非空本文だけ heading / scene アンカー / `append`。`inspect --from-run` は CHRONOS ON かつ起草 run に observations があり本文 hash が一致するときだけ。欠落は UNKNOWN_REF。CHRONOS OFF は `--from-run` を付けず C1 は skipped。CHRONOS ON は初回 inspect の前に observations を書き、C1 成功前に正本を書かない。引用座標の下書きは `locate-quote`。inspect と同じ版検証のあと一意一致だけを出し、重複は推測しない。ずれは `STALE_EVIDENCE`。手編集で置換しない。正本ではマーカー除去後の連続空行を段落1つ分に畳む。完了後は `novel-story-reflection`。`publish --dry-run` の句読点 fail は正本を書かない。dry-run の測定対象は `compose_published()` の保存予定全文。本番の句読点は結合後全文を `report.json` に記録し、失敗でも本文は戻さない。句読点が未達なら完了報告しない。`inspect` の required と advisory は分けて読む。保存案内は必須なしに加え、C1 が success または skipped、repair が active でないときに限る。床に届かなくても保存は止めず、`report.json` の `length_status` を `refine_pending` にして完了報告に「分量は清書待ち」と書く。報告に「自動修復: pending」と保存案内が並ぶときは、先に修復を終えてから保存する。`publish` は CHRONOS の ON/OFF によらず、`publish_state.json` を作る前に C1（CHRONOS ON のとき）と METRON の必須（`BeatMissing`・`GenerationTruncated`・Beat の対応の崩れ）を確かめ、残っていれば書かずに止まる。校正されていないモデルでは対応の崩れと打ち切りだけを確かめる。`TooShort`・`BeatThin` では止めない。
+- 清書: `novel-refinement-output`。`publish` と重ねない。自動の再計測・イベント更新はしない。ON の作品で清書した章は「計測が古い」になるため、洗練の段階で後追い計測（上の手順4）に載せ直す。三つの直し（引き締め清書・指示加筆・全体の深化）の経路は本書「文章の伸縮（清書・規定量調整）の詳細」。
 - 規定量調整（既にある本文を目標字数へ伸縮する。`novel-text-file-output`「規定量調整」）: 清書の直接更新の例外には含めない。両方 OFF は旧版退避のうえ直接更新。両方 ON は場面作業として `prepare --request-kind refine` の run で現行本文を `receive` → `inspect` し、当該場面に CHRONOS イベントがあれば、エージェントが `canon-precheck` の材料を照合して `--by agent` で記録し（矛盾の疑いがあるときだけ著者に相談する）、`repair-begin --intent length --finish-target N`（ユーザーの字数 N は清書後の仕上がり目標。増量は余地 +8% を足した字数を目標にする。`--target-chars` は余地なしの直接指定）。欠落 Beat は調整の中で先に埋める。Deepen は、新しい文が持ち込んだ10字の語句が場面全体で3回目以上になる候補と、他の Beat の文の言い換えを棄却する（意図した反復は `contract.yaml` の `scene.allowed_repeats`）。`repair-next` のジョブごとに候補を作り、増量（`deepen`）と欠落の埋め（`regenerate`）は機械検査で採用する（JOB ごとに承認を求めない）。引き締め（`tighten`）・収束（`condense`）は事実の追加・変更・欠落なしの著者確認を得て `--canon-authorization` を付ける。`completed` のあと、作業稿（Beat マーカー付き）を続けて清書する（`rewrite.md`。床を割らないところで止め（床はルールで厳守）、仕上がり目標との数%（5%以内）の差は合わせ直さず、増量へ戻らない）。そのうえで `repair-summary --refined <清書稿>` で、調整前 → 増量後 → 清書後の字数、清書で消えた文、反復語句の推移を含む主要な変化を1回だけ報告し、返答を `--accept` で記録する。この1回を保存の確認とし、保存用 run には清書稿を渡す。記録は run の `canon_review.json`。章末などを契約に合わせて書き直すときは `--intent contract_fix`（Beat の床で長さを判定、著者確認あり）。`canon-check` で別呼び出しの CANON 検査を記録でき、不合格の候補は著者の確認が無い限り採用しない。合格を著者確認の代わりにするのは、ユーザーが明示して `--check-replaces-author` で始めたときだけ。減量は引き締めのあと、作者が `<METRON 場面>/episodes.yaml` に登録した子エピソードだけを収束（`condense`）で畳む。出来事を削る改稿工程は `strip-check`（参照があれば不可）とユーザー承認のあと `strip-record` で記録し、本文は同じ refine run の経路で反映する。`completed` なら保存用の `--allow-publish` 新 run で採用稿を `receive` → `inspect` → `publish` する。`escalated`（`LENGTH_MAX_PASSES` / `LENGTH_ESCALATE_ADD` / `LENGTH_ESCALATE_REVISE`）は不足・超過の字数と区間を報告して止め、加筆・改稿工程を提案する。手編集で置換しない。完了は上の「正本反映」と同じ条件（`publish` 後の `report.json` と句読点記録、ストーリー反映）。
 
 ## 概念の詳細（concepts.md から移設）
@@ -97,10 +177,24 @@ ON の新規場面は「執筆接続の起動判定」に従い `prepare` から
 ### METRON V1 修復不変条件の詳細
 
 - METRON の `BeatMissing` はマーカー／coverage 異常または承認済みの `missing_span_ratio`（文字数比の極端な短さ）、`BeatThin` は別統計の `beat_thin_ratio`（段落・会話の充足率）と構造予算で判定する。両方の閾値を同じ値にしない。`BeatThin` の自動修復は計画の段落下限または会話下限の未達に限る。校正典型値だけの未達は指摘を残し、自動修復しない。
-- 分量バーは構造バーと別に置く。シーンは `generation.chars_floor`（既定 4000字）、Beat は `chars_hint` を床とする。未達は `TooShort` とし、Deepen（ニュアンス深化）のみで自動修復する。末尾再生成には使わない。writing_bridge の context は下限（検査）と指示目標（助言）を出す。指示目標未達だけでは `TooShort` にしない。
+- 分量バーは構造バーと別に置く。シーンは `generation.chars_floor`（既定 4000字）、Beat は `chars_hint` を床とする。未達は `TooShort` として記録し、自動修復しない（Beat の `chars_hint` 未達は常に記録だけ）。直すのは明示の Deepen と全体の深化で、末尾再生成には使わない。場面の床の最終判定は清書のあとに行う（本書「文章の伸縮（清書・規定量調整）の詳細」）。writing_bridge の context は下限（検査）と指示目標（助言）を出す。指示目標未達だけでは `TooShort` にしない。
 - Writer / Deepen 指示は床以上の指示目標を出す（既定 1.4 倍。極小床では丸めで床と同じになりうる）。水増しは禁止する。深化の対象は既にある出来事の解像度（動作の分解・感覚・心理・相手の反応・癖）と感情・身体の変化・会話とし、新しい出来事・選択・事実は足さない。すでに書いた内容の言い換えは対象にしない。
 - Expand / Deepen は現在の出来事・結末・視点を変更せず、元文残存率が `expand_retention_threshold` 未満の候補、同一本文、文字数が増えていない候補、新規文が既存文または他の新規文と高類似の候補（同義反復）、場面単位で同じ語句を繰り返す候補（新しい文が持ち込んだ語句が場面全体で3回目以上になるもの。意図した反復は `contract.yaml` の `scene.allowed_repeats`）を適用しない。同一 Beat の試行は2回を上限とする。
-- 必須修復または適格な追加候補があるときだけ、Beat マーカーを保持した結合校正を最大1回行い、BeatPlan 順を変えた候補は棄却する。校正後は正規化済み本文で再計測し、シーン床未達なら適格Beatだけを追加で Deepen する。必須修復も追加候補も無いときは結合校正を出さず、適格が無ければ `__scene_floor__` で止め、同一runへ新しい稿は受けない。既存の `FINAL.md` は上書きせず、採用稿から Beat / fact マーカーを除去して保存する。
+- 必須修復または適格な追加候補があるときだけ、Beat マーカーを保持した結合校正を最大1回行い、BeatPlan 順を変えた候補は棄却する。校正後は正規化済み本文で再計測し、明示の Deepen でシーン床未達なら適格Beatだけを追加で Deepen する。必須修復も追加候補も無いときは結合校正を出さず、適格が無ければ `__scene_floor__` で止め、同一runへ新しい稿は受けない。既存の `FINAL.md` は上書きせず、採用稿から Beat / fact マーカーを除去して保存する。
+
+### 文章の伸縮（清書・規定量調整）の詳細
+
+- 出来事を変えない範囲は `concepts.md` のとおり。足すのは加筆工程、削るのは改稿工程で、ユーザー承認を要する。ユーザーが足す中身を指示したとき（指示加筆）はその指示を承認とみなし、指示の外は足さない。欠如の言い換え（「〜しなかった」「〜せずに」で字数を埋める文）は解像度に数えず、どの直しでも足さない。
+- 本文の直しは三つに分け、頼み方の言葉で決める。「清書して」「冗長を減らして」「すっきり」は引き締め清書、「〇〇を足して」「この場面に〜を入れて」は指示加筆、「薄い」「量が足りない」「深めて」「ディテールを」は全体の深化。取れないときは一言確かめる。一度の依頼の中で減らすと増やすを往復しない（続けて頼まれたら新しい依頼として扱う）。Friendly の「清書して」は入口で評価ループへ振り分ける（`friendly-entry`）。この節の「清書して」は直しの種類としての引き締め清書を指す。
+- 会話の自然化は上の三つではない。既にある発話の言い方だけを直す。情報の授受と往復は足さない。各章、引き締め清書の前に通す。「会話を自然な日本語に」はこれであり、章項の口語化（`synopsis_presentation.md` の台詞検査）ではない。基準は `_how_to.example/novelcore.md`「会話」。手順はスキル `novel-refinement-output`。直後の反映は `novel-planning`「台詞の指定」と `novel-story-reflection` に従い、通常の発話は意味を同期し、確定台詞は指定原文と照合する。書き終えたあとの「小説全体の会話を自然な流れに」は、全章の会話を通して章をまたいだ口のぶれ・言い直し・かみ合わなさを直す追加の清書（全体の会話の見直し。往復の追加と情報の変更は案にする。同スキル）。
+- 判定の数値の正は `tools/metron/length.py`（許容 `LENGTH_TOLERANCE` 15%、報告 `LENGTH_REPORT_RATIO` 10%、床の緩め `FLOOR_SLACK` 10%。15% は試行の初期値）。章の目標は章全体（全場面・全項の合計。章末ステータスのブロックは数えない）と、床は場面ごとに比べる。章の目標は今回の指定（必須下限または字数・割合）→ 設計の必須字数 → 設計書の章の分量目安の順に取る。範囲なら下限、「N字以上」なら N。目安だけが読めない場合は場面の床で判定できる。必須下限が読めなければ保留とし、読んだ値を完了報告に書く。
+- 分量は清書の段で判定する。起草と修復の段では、床に届かなくても必須が無ければ保存し（自動修復の対象が残れば先に修復する）、`report.json` の `length_status` に `refine_pending` を残す。清書のあと、床 × 0.9 を下回ったままの場面は完了にしない。明示の下限は厳守する。規定量調整は15%不足まで許容する。設計の分量目安だけなら15%を超えて短いときに章項を一度照合し、必要な場面が揃えば完了できる。目安だけで深化・提案・章移動はしない。10% を超える不足は完了報告に一行書く。下回った分を言い換えで埋め戻さない。清書のあと、章の合計は `tools/novel_length_judge.py <作品> --chapter N`（`--target` で明示の字数）で測る。場面ごとの床は後追い計測で見る。`--intent length` の清書後の報告は、場面の床 × 0.9 を割れば `REFINED_BELOW_FLOOR`、仕上がり目標に 15% を超えて足りなければ `REFINED_BELOW_FINISH`、10% を超えれば `LENGTH_REPORTED`。これは完了の判定で、案を出す判定とは別。Friendly の評価ループでは、起草の保存のあと床（OFF は必須下限または明示調整の許容下限）への不足が `tools/novel_sub_episode_need.py` の基準に当たる章に、子エピソードの案を採否表の確認待ちとして出す（提案だけ。採るのは承認のあとの加筆工程。手順は `novel-review-loop`「子エピソードの案」）。
+- 引き締め清書: 清書の前（削ってよい量を決める）とあと（完了の判定）に、章の合計と場面ごとの両方を測る。削るのは清書前の字数の 10% まで（ユーザー指定があればその割合）で、意図した繰り返しは残す。評価ループの深化の仕上げだけは、削減上限を足した部分の字数の 10% とし、章全体の 10% を足した部分から引かない（`novel-review-loop`「深化の仕上げの引き締め」）。床 × 0.9 と章の目標 × 0.85 の大きい方で削るのをやめ、残りの冗長の候補を報告する。今回の補修・深化で書き手が足した文の取り消しだけは novel-review-loop の差分確認と例外条件を適用する。目安の不足以外に必要がある場合だけ、深化か指示加筆で足せる箇所（Beat ID と引用）を出す。承認後に追加削減する。山場を要約で流している・相手の反応が無い会話など、深める候補に当たる箇所は一文程度まで書き足してよい（量を目的にしない）。表現ミックスが ON の作品では、同じくらい冗長な候補なら帯の低い種類の文から削り、帯の高い種類の文は重複でなければ削らない。
+- 指示加筆: 指示の範囲だけを書き、出来事を足すのかディテールを足すのかを最初に報告する。指示が設計と食い違う（後の章の出来事の先取り、人物の設定と合わない）ときだけ書く前に確かめる。足した部分の前後だけを清書する。本文の保存のあと、(1) `novel-story-reflection` で設計書と `_meta.md`、(2) 出来事を足したときは `episodes.yaml` に子エピソード（本文があるので `span` を入れ、`span_pending` は付けない）、(3) METRON の作品で足した出来事が Beat の intent に入らないときは `beats.yaml` の intent と `chars_hint`、(4) CHRONOS ON の作品ではイベントを既存の承認の手順で（指示を承認とみなす）、の順に同期する。全段が終わるまで指示加筆の完了と報告しない（本文の保存の完了とは分けて報告する）。字数の上限は設けない。段ごとの進みは `tools/novel_instructed_addition.py`（`start` → 段ごとに `mark` → `status`）で `_work/additions/` に残し、途中で止まったら本文は戻さず最初の未完了の段から再開する。`episodes` の段は `span` があり `span_pending` が無いことを確かめる。
+- 全体の深化: OFF は `novel-review-loop`「OFF の分量記録」に従い、初稿（新規の深化依頼では依頼時の稿）から累計+15%まで。再開で更新しない。以下の目標・開始条件は METRON ON。仕上がり目標はユーザーの字数か割合 → 章の分量目安の順に取る。どちらも無ければ目標を置かず、今の字数の +15% を増量の上限とし、上限に達するか深める候補を使い切ったら止める。目標があるとき、始められるのは「今の字数 × 1.15」が許容帯の下限（仕上がり目標 × 0.85 と床 × 0.9 の大きい方）に届く稿だけで、届かない稿は始めずに指示加筆で足せる位置を報告する（欠落 Beat がある稿は、先に埋めたあとの字数で判定する）。許容帯と床が両立しない設定は受け付けない。作業目標は「仕上がり目標 × 1.08 と今の字数 × 1.15 の小さい方」。複数場面の章では、各場面の床 × 0.9 までの不足を先に配り、残りを床の比で配って場面ごとに調整する。深める箇所は、要約で流した山場・急いだ終盤・相手の反応が無い会話・動機の見えない判断と重い Beat を先にし、山場に配る。`tools/novel_deepen_candidates.py <作品> --chapter N` が候補の目印（要約の語の文・台詞の無い山場・台詞が3つ以上続く所・終盤の急ぎ）を引用つきで出すが、参考にとどめ、深める箇所の決め手にはしない（動機の見えない判断は出さない）。表現ミックスが ON の作品では、どの種類の文で足すかを帯の高い順に選び、帯の低い種類では足さない。中の種類は場面に要るなら足し、相手の反応と人物の迷いを高の種類で置き換えない（対応は `_how_to.example/expression.md`「清書・深化での使い方」）。Deepen の棄却条件に加え、その章の直前の清書で削った文と同じ形の文、Beat の `dialogue_turns` の上限を超える会話、現場音だけの新しい段落、INTERIORITY が低い作品の独白を採らない。出来事は足さない。そのあと足した部分だけを清書する（Friendly の仕上げ3小段へ進むときは、深化の段では加筆だけにし、清書は仕上げの引き締めへ任せる。範囲は `novel-review-loop`「深化の仕上げの引き締め」）。許容帯に入ったら止める（ツールでは `--intent length` が開始条件と作業目標（`DESIGN_DENSITY`・`LENGTH_TARGET_CAPPED`）を、明示の Deepen が +15% の上限（`DEEPEN_GROWTH_CAP`）を守る。表現ミックスが ON なら帯を Deepen のジョブの文脈へ渡す。棄却条件のうち機械で見るのは会話の往復の上限だけで、欠如の実況・直前の清書で削った文・現場音だけの段落は Deepen の文脈で書き手に伝え、INTERIORITY が低い作品の独白とあわせて作業者が確かめる）。
+- 増量と欠落 Beat の埋めは機械検査（場面単位の語句反復の棄却を含む）で採用し、JOB ごとに承認を求めない。引き締め・収束・契約修正は著者が事実の欠落・変更の無いことを確かめて採用する（CANON 検査で代えるのは開始時の明示時だけ）。イベント照合はエージェントが行い、矛盾の疑いがあるときだけ尋ねる。著者への確認は保存前の主要な変化の報告1回にまとめる。清書は作業者が旧版と比べて確かめる。
+- 反映は、METRON OFF は旧版退避のうえ直接更新。METRON ON は、引き締め清書は今の清書と同じ（自動計測せず後追い計測で戻す）、指示加筆は保存用の新 run の `receive` → `inspect` → `publish`、全体の深化は場面ごとの `refine` run の `repair-begin --intent length`（目標あり）か `--intent explicit_deepen`（目標なし）と `publish`。手順は本書「執筆接続の起動判定」の規定量調整、技法は `_how_to.example/length_ops.md`。
+- 執筆の分量は出来事の数で用意する。章の目標字数があれば書く前に設計密度（`tools/design_density.py`）を見て、分量目安に対する密度だけなら設計どおり書く。物語上の必要や必須条件があり少なすぎれば承認を得て設計へ子エピソードを足してから書く。既存の作品は、Gate B の再実施か「密度を直して」の明示が無い限り、判定だけを理由に項を足さない。清書後も床・必須下限・明示調整の許容下限を割り、提案判定が「案を出す」の場合は、子エピソードを足す案（加筆工程、承認制）を出す。Friendly の評価ループでは起草の保存のあとにも出し、清書のあとの案と合わせて章ごとに2回までとする（`novel-review-loop`「子エピソードの案」）。詳細は `length_ops.md` §4.7。
 
 ### CHRONOS P0 不変条件の詳細
 
@@ -137,7 +231,7 @@ ON の新規場面は「執筆接続の起動判定」に従い `prepare` から
 - `_meta.md` のストーリー反映は CLI の外で `novel-story-reflection` が行う。
 - ON の新規場面（既存章への場面追記を含む）は、単一章でも複数章でも、ハッシュ一致の active run が無ければ従来経路へ落ちず、契約と Beat を置いて `prepare` する。`prepare` まで進めないターンは `_novel_text` を増やさず「未計測／要対応」で止める。初稿は指示目標以上を1回で書く。CHRONOS 先行 publish からのリテイクをしない。
 - **セッション開始ゲート**: 本文作業のターンで作品フラグが ON のときは、そのターンの本文書込み前に `novel_project_check <作品> --check-inspection-layers` を実行する。`未計測章` 警告（計測後に本文が書き換わった「計測が古い」章を含む。`METRON_FROM` より前の章は対象外）が出ている作品では新規章の起草を始めず、最初の未計測章の後追い計測（契約・Beat 補完 → `prepare` → `receive` → `inspect`）と CHRONOS イベント登録を先に完了する。警告なしの exit 0 は未計測の免除にならない（METRON の保存先（`_work/metron/`・以前の作品の `_metron/`）が空の作品では本文を書かない）。
-- シーン床到達かつ必須修復なしなら `repair-begin` しない（`REPAIR_NOT_NEEDED`）。必須修復が残れば `auto` でも begin する。明示 Deepen は `--intent explicit_deepen`。`--scope beats` は指定外の助言 Deepen を出さない。発行不能な必須、および適格候補ゼロの `escalated` は `repair-next` のあと `author_stop` で証跡を付けられる。pending job JSON 欠落は `STALE_EVIDENCE`。pending の破棄は `repair-finish`。`--from-run` は CHRONOS ON かつ observations があるときだけ。`inspect` の `status` / `report.md` は required と advisory を分ける。保存案内は床到達・必須なしに加え、C1 が success または skipped、repair が active でないときに限る。詳細は `_workingspace/plans/20260912_metron-ops-speed.md`。
+- 必須修復も自動修復の対象も無ければ、床に届かなくても `repair-begin` しない（`REPAIR_NOT_NEEDED`）。必須修復か自動修復の対象が残れば `auto` でも begin する。明示 Deepen は `--intent explicit_deepen`。`--scope beats` は指定外の助言 Deepen を出さない。発行不能な必須、および適格候補ゼロの `escalated` は `repair-next` のあと `author_stop` で証跡を付けられる。pending job JSON 欠落は `STALE_EVIDENCE`。pending の破棄は `repair-finish`。`--from-run` は CHRONOS ON かつ observations があるときだけ。`inspect` の `status` / `report.md` は required と advisory を分ける。保存案内は必須なしに加え、C1 が success または skipped、repair が active でないときに限る。詳細は `_workingspace/plans/20260912_metron-ops-speed.md`。
 
 ## 自己発展型ルールガバナンス
 
@@ -408,7 +502,7 @@ Manga Tag Mode は、小説本文とキャラクター正本から漫画ペー�
 
 1. 本文正本とキャラクター正本を確認する。
 2. 作品 `_meta.md` の §4（TPO → variant 対応表）と §5（漫画タグ層）を区間ごとに合意する（書き方は `_how_to.example/meta.md` を正とする）。
-3. `manga/pages/*.yaml` を作成・更新する（§5 常時タグの転記漏れには `tools/novel_manga_apply_tag_defaults.py --apply` を使う）。新規ページの版・`layout_geometry`・`text_mode` は `concepts.md` の完了扱い条件に従う。`panels[].summary` があるコマは **「Manga `summary_en` の翻訳経路」** に従い `summary_en` + `summary_en_source` を揃える。
+3. `manga/pages/*.yaml` を作成・更新する（§5 常時タグの転記漏れには `tools/novel_manga_apply_tag_defaults.py --apply` を使う）。新規ページの版・`layout_geometry`・`text_mode` は `concepts.md` の完了扱い条件に従う。既存 1.0 のページに 1.1 の欄を足すときは、`tools/novel_manga_ir_migrate.py` で先に移行する。移行は矩形と `text_mode` を書かないので、移行のあとで足す。`panels[].summary` があるコマは **「Manga `summary_en` の翻訳経路」** に従い `summary_en` + `summary_en_source` を揃える。
 4. 品質ゲートで確認し、`tools/novel_prompt_ir_validate.py`（本番前は `--strict-quality`）で検証する。
 5. 互換 Markdown が必要なときだけ `tools/novel_prompt_ir_export_md.py` で再エクスポートする。
 6. 画像生成は「画像生成: dry-run から本番まで」に従う。
@@ -701,9 +795,9 @@ lint / check 側では、`character_checklist.yaml` の profile に **`suggested
 必須:
 
 1. `.env` と `config/image_generation.json` で provider と設定を確認する。
-2. `--dry-run` で provider、モデル、ジョブ数、保存先を確認する。
-3. dry-run 結果をユーザーに提示し、明示承認を得る。キャラクタータグ一括（`image_provider_novel_tag_batch.py`）では、承認を求めるチャットに dry-run のプレビュー（provider、モデル、ジョブ数、保存先、ジョブ接頭辞）と、その実行に使った Python コマンドを書く。本番コマンドは同じフラグから `--dry-run` だけを外したものを同じチャットに書く。
-4. 承認後にのみ `--dry-run` なしで本番実行する。
+2. `--dry-run` で provider、実効モデル（`resolved_model`。本番と同じ別名解決。外部照会なし）、ジョブ数、保存先を確認する。実効モデルを特定できないときは承認に進まない。
+3. dry-run 結果をユーザーに提示し、明示承認を得る。キャラクタータグ一括（`image_provider_novel_tag_batch.py`）では、承認を求めるチャットに dry-run のプレビュー（provider、実効モデル、ジョブ数、保存先、ジョブ接頭辞）と、その実行に使った Python コマンドを書く。本番コマンドは同じフラグから `--dry-run` だけを外したものを同じチャットに書く。本編起草前の人物プレビュー（IMAGE）は一人一コマンド（`--only-char` と `--variant-id` を一つずつ）とし、成功判定はスキル `character-preview`。
+4. 承認後にのみ `--dry-run` なしで本番実行する。V5 精密参照は前項の本番コマンドと実行時のどちらも `--dry-run` を `--approve-sha256 <表示されたplan_sha256>` に置き換える。送信不可の場合は本番コマンドを提示しない。
 5. 本番後、dry-run で示した保存先に画像ファイルが存在することを確認してから完了報告する。
 
 禁止:
@@ -726,6 +820,7 @@ lint / check 側では、`character_checklist.yaml` の profile に **`suggested
 
 - キャラ画像は `tools/image_provider_novel_tag_batch.py` の compose 後に適用する（適用順: replace → omit）。
 - 漫画コマ（`step1-panels`）は `tools/image_provider_novel_manga_batch.py` でタグ組み立て後に適用する。`manga_tag_batch` が無ければ `character_tag_batch` の omit/replace を下敷きにする。
+- negative の `omit_negative_tags` は作品・CLI を合算し、キャラ／漫画 YAML コマ／挿絵の合成後に適用する。漫画はコマ追加ネガも対象で、コマ固有の除外順は維持する。NovelAI UC は対象外。dry-run で実際の除外語をジョブごとに確認する。
 - dry-run で置換・除外を確認してから本番する。
 
 禁止:
@@ -852,6 +947,8 @@ dry-run 承認は、その provider と設定で実行する承認であり、�
 - チャットには判定、短い理由、改善ポイントの要約だけを返す。**ただし Reader Walk は除く。** Reader Walk は進めた範囲と通しの感想要約だけを返し、判定・点数・改善ポイントは出さない。
 - 書評観点は `_how_to/reader.md`、興味判定のペルソナ・第一印象は `_how_to/standard_reader.md`、読み進みの書き方は `_how_to/reader_walk.md`（無ければ `_how_to.example/reader_walk.md`）を参照する。
 - 保存したファイルパスをチャットで明示してから完了扱いにする。
+- ファイル名と本文の日時欄の時分は、保存する直前に時計（`date +%Y%m%d_%H%M` など）で取った実時刻にする。見込みの時刻や、作業の予定の時刻を付けない。Consistency Audit・ストーリー反映の staging フォルダ名・反映の操作番号に時分を入れるときも同じ。
+- 同じ分の同名があれば上書きせず、分が変わるのを待って実時刻で保存する。接尾辞は付けない。評価と改善のループの作業フォルダ（その日の評価の作業フォルダの下の `loop_<開始の HHMM>/`。置き場は `tools/work_paths.py` の種類 `reader`）も同じ。
 - **足切り判定は100点閾値を優先する**（70点以上: 読むべき / 55〜69点: 強い美点1つ以上なら読むべき / 54点以下: 読まなくていい）。閾値の定義と6項目の配点は `_how_to.example/reader.md` を参照する。
 - **ゲート段階（G1/G2/G3）によってファイル名を変えない**。`_reader/YYYYMMDD_HHMM.md` を足切り・下読み兼用とし、段階はファイル内のヘッダに明記する。
 
@@ -968,7 +1065,7 @@ First Reader（足切り）と Editor Score（深掘り）は配点・目的が�
 
 | 領域 | 役割 | 正本性 |
 |------|------|--------|
-| `_workingspace/plans/` | これから行う作業予定、改修順、チェックリスト | 未来・進行中の計画 |
+| `_workingspace/plans/` | これから行う作業予定、改修順、チェックリスト。完了後も同フォルダに残し、先頭の `状態:` で未完了と完了側を分ける | 計画の正本（未完了と完了の記録） |
 | `_workingspace/log/YYYYMM.md` | そのセッションで何をしたかの作業事実 | 過去作業の査証 |
 | `_workingspace/diary/YYYYMM.md` | 次回以降も効く判断理由、好み、運用知見 | 横断ナレッジ |
 
@@ -980,6 +1077,15 @@ First Reader（足切り）と Editor Score（深掘り）は配点・目的が�
 - 査証ログ・日記は既存行を削除、上書き、並べ替えず、追記で更新する。
 - **計画ファイル（`_workingspace/plans/*.md`）には必ず成果物チェックリスト（`- [ ]` / `- [x]` 形式）を含める。** 完了済みのタスクは `- [x]` にし、進捗が一目でわかるようにする。計画ファイルを作成したあとも、完了のたびにチェックを入れて最新状態を保つ。
 - **トピック計画のファイル名**は **`YYYYMMDD_<slug>.md`**（作成日8桁＋アンダースコア＋slug）。月次集約 `YYYYMM.md`・`backlog.md`・`README.md` は例外。詳細は **`_workingspace/plans/README.md`**「ファイル命名」を正とする。
+- **トピック計画の見出し直後**に `状態:` を置く。先頭の語は `計画案` / `進行中` / `保留` / `実装済み` / `完了` / `閉じた` のどれか。未完了は `計画案`・`進行中`・`保留`。ファイル名や完了フォルダで印を付けない。語の定義は **`_workingspace/plans/README.md`**「状態」を正とする。
+
+### 短命の作業中間物
+
+- 草稿の断片・差分・検査入力や出力など作業後に不要な中間物は `_workingspace/tmp/runs/<作業ID>/` に置く。短命の試行用スクリプト・ビルダーは `tools_temp/` に置き、作業中間物は原則 `runs/` に出す。再利用する試行コードは `tools_temp/_archive/` などに保管する。
+- 作業ID は `YYYYMMDD_HHMM_<作品コード>_<用途>`。日時は日本時間、用途は英小文字・数字・アンダースコア。作品横断は作品コードを `global` とし、同名がある場合は `_2`、`_3` を末尾に付ける。
+- 保存が必要な成果、証跡、復元用 manifest とバックアップは、期限付きの中間物と分けて本来の保管先に置く。作品本文の清書前の版は `novel-refinement-output` の `_novel_text_backup/` と版番号規則を使う。手動の一時複製は作品直下に `copy`・`(2)`・末尾 `_`・`_old`・`.bak` を付けて散在させず、用途に応じた保管先または作業中間物の置き場を使う。
+- 作品内のストーリー反映 staging と既存の一時物はそれぞれの現行手順に従う。作品の正本・バックアップや生成画像を、この中間物の置き場に移さない。
+- 作者が `_workingspace/tmp/retention.json` の `auto` を `true` にした場合、査証ログの `append` を起点に、24時間ごとに期限切れの `runs/` を退避し、`runs/` から退避して14日を過ぎた項目を削除する。旧配置・作品フォルダ・保留・要確認・リンクを含む項目は自動で扱わない。設定がない・不正・`false` の場合と査証ログの `--dry-run` では動かない。失敗や時間上限は査証ログの追記を妨げず、操作記録は `_workingspace/tmp/_quarantine/.maintenance.jsonl` に残す。人間向けの有効化と停止は `docs/tools/index.md` を参照する。
 
 ### 計画書チェック更新ゲート
 
@@ -988,7 +1094,7 @@ First Reader（足切り）と Editor Score（深掘り）は配点・目的が�
 
 必須:
 
-- `_workingspace/plans/*.md` にチェックリストがある計画を実行した場合、同一セッション内で **該当項目を `- [x]` に更新**する（完了のたびに最新状態へ保つ）。
+- `_workingspace/plans/*.md` にチェックリストがある計画を実行した場合、同一セッション内で **該当項目を `- [x]` に更新**する（完了のたびに最新状態へ保つ）。計画の区切りが変わったら先頭の `状態:` も更新する。
 - チェック更新を行ったうえで、査証ログ（`_workingspace/log/YYYYMM.md`）に「計画のどの項目を完了にしたか」を含めて追記する。
 
 参照:
@@ -1166,10 +1272,13 @@ Plan Mode では **Gate A（骨格）のあと Gate B（知識・厚さ・洗練
 
 **小説本文の句読点ゲート（公式）**
 - 初稿・場面追記の完了前に **`tools/novel_punctuation_metrics.py --gate`** を対象ファイルへ実行する。終了コード 0 以外は未完了。手順はスキル **`novel-text-file-output`**。閾値はスクリプト側を正とする。
+- METRON / CHRONOS OFF の単一章ファイルに限り、動作の間、余韻、意図した反復や発話への反応を結合で損なう場合、前後を含む比較を経て例外を認める。位置だけで決めず、偶発的な短文連続や重複・未完文、他の読みづらさは修正する。作者が方針を承認し、担当者が稿ごとに採否を記録する。判断不能なら保留。
+- 通常の測定 fail は保持する。同じファイル・同じ版の記録で `--gate --exception-file` が終了コード 0 かつ `decision=accepted_exception` を返した場合だけ、句読点の条件を例外として満たす。実行失敗・未検査は対象外。変更後は必ず再検査。ストーリー反映、METRON ON の予検・保存条件には適用しない。
 
 1. proposal.md
    - 小説企画書
-   - 作品名、ログライン、ターゲット層、あらすじ、キャラクター紹介、作品の3つの魅力など
+   - 作品名、ログライン、ターゲット層、あらすじ、読者の期待、キャラクター紹介、作品の3つの魅力など
+   - 新規の Gate B では `novel-planning` B3 に従い、期待内容を企画書、回収計画を設計書の章構成直前に記録する。既存作は任意。
 2. design_specification.md
    - 小説の設計書
    - テーマ、コンセプト、ストーリー（章ごとに箇条書きでかならず誰が何をしたといった具体的な内容。**最低項目数・洗練後の厚さはスキル `novel-planning` の Gate B を正とする**）、ストーリー相関図（Mermaid記法）、執筆スケジュールなど
@@ -1236,7 +1345,7 @@ Plan Mode では **Gate A（骨格）のあと Gate B（知識・厚さ・洗練
 資料の全量把握、Monogatari Coach 形式への対応付け、作品フォルダへの展開、原資料の保全はスキル **`source-material-intake`** と `docs/workflow/source-material-intake.md` を参照する。原資料は改変せず、必要に応じて `novels/<作品>/_source_material/` に参照用として退避する。
 
 #### 命名・採番ルール（原則）
-- `novel_code` は `novels/` 内で振られているの最大番号+1を基本とする。
+- `novel_code` は `novels/` 内で振られているの最大番号+1を基本とする。改訂枝（`051a_タイトル`）は番号を消費しない（「改訂枝（作品分岐）」）。
 - 作品名が資料内で揺れる場合は、暫定名でもよいが `config.md` に「資料上の別名」もメモとして残す。
 - **厳密な採番・検証**はリポジトリ同梱の **`tools/novel_code_allocate.py`** の結果を正とする（定義・手順はスキル **`novel-code-allocate`**（`.rulesync/skills/novel-code-allocate/SKILL.md`）に従う）。
 
@@ -1255,7 +1364,7 @@ Plan Mode では **Gate A（骨格）のあと Gate B（知識・厚さ・洗練
 
 Gate B では作品経路（新規 / 資料取り込み / 既存洗練）と作品プロファイル（一般 / `mature` / `body_therapy` 等・複数可）を分けて判定する。`character.md` 作成・特殊プロフィール・投稿変換・個人ワークフローが関わる場合は、**`_how_to/skills/_index.md`** を確認し、該当するユーザスキルだけを読む（全件必読ではない。発動条件は本ファイル「公式スキルとユーザスキルの接続」）。
 
-設計の厚さ（章ごと具体出来事の件数、Mermaid 相関図、必須構成要素）は **`novel-planning` の Gate B** を正とする。章の目標字数があるときは件数を目標から出し（1項あたり 500〜800字。`tools/design_density.py`）、無いときは初回5項目以上・洗練後は原則2倍かつ最低10項目とする。小説ファイル節の「1章5項目以上」等と矛盾するときは、スキル側の判定可能な基準を優先し、必要なら本ファイルを短く追随させる。
+設計の厚さ（章ごと具体出来事の件数、Mermaid 相関図、必須構成要素）は **`novel-planning` の Gate B** を正とする。章の目標字数があるときは件数を目標から出し（1項あたり 300〜360字。`tools/design_density.py`）、無いときは初回5項目以上・洗練後は原則2倍かつ最低10項目とする。小説ファイル節の「1章5項目以上」等と矛盾するときは、スキル側の判定可能な基準を優先し、必要なら本ファイルを短く追随させる。
 
 Feedback として、既存作品の `judge_result.md` や `impression.md` から再利用できる文体・作風の学びがあれば、該当する作家の `writer_profile.md` へ反映する。
 
@@ -1359,6 +1468,7 @@ novel_prompt_ir_export_md.py --novelai-pipe-tags で tag/<romaji>.md を出力�
 - 承認・dry-run の横断正本は本ファイルの「画像生成: dry-run から本番まで」。
 - 完了扱いの横断正本は **`.rulesync/rules/concepts.md`** の「完了扱い条件」。
 - NovelAI の描画は既定で **NovelAI 5**（`nai-diffusion-5-full` / alias `v5` / `novelai5`）を選ぶ。V4.5 は Vibe Transfer があるジョブだけ。
+- V5 精密参照は明示時だけ使う。V5 Full の通常生成・絵柄参照1枚・強度1.0に限り、無通信プレビューと明示承認を経て送信する。他の構成はプレビューまで。Vibe の既定・代替参照を併用しない。入力と確認項目はスキル `image-provider` に従う。
 - 画像生成は必ず **`.env` / `config/image_generation.json` 確認 → `--dry-run` → ユーザー承認 → 本番 → 保存先のファイル確認** の順に進める。
 - `--dry-run` の結果を提示した時点では本番を実行しない。承認なしに `--dry-run` なしのコマンドへ進まない。
 - 運用の詳細・Flux 特有のパラメータ・例コマンドはスキル **`image-provider`（旧 `forge-txt2img`）**（`.rulesync/skills/forge-txt2img/SKILL.md`）および `docs/image-generation/` を参照する。
@@ -1621,6 +1731,8 @@ flowchart TD
   - `_meta.md` の「外部メタ情報」を作成・更新し、プラットフォーム投稿用のキャッチコピーや紹介文を生成します。
 
 #### 執筆後のストーリー反映（同期）
+承認済みの複数章の既稿再配分は `novel-chapter-arrange`「既稿の再構成」を使う。METRON OFF の直接反映は `novel_chapter_batch.py` の排他下で、旧版を保全し、本文と設計と進捗を一括検証・復旧する。移動前後の証跡は `_work/chapter_arrange/<作業名>/batch.json` に対象ごとに残す。ON の publish 条件は維持する。
+
 本文の保存・清書の直後に、最新の文字数、起きたイベント、次回タスクを `_meta.md` へ反映します。`_meta.md` の更新だけで完了扱いにせず、対象章を一意に解決したうえで **`design_specification.md` の確定出来事**と実文字数・状態を突き合わせます。結果は `更新` / `差分なし` / `未完了` のいずれかです。解決不能と書込失敗は完了報告しません。テーマ・将来章・CHRONOS / METRON 成果物の自動更新は含めません。機械操作は `python tools/story_reflection_op.py`、形式ズレの補助検出は `python tools/novel_project_check.py <作品> --check-story-sync` です。詳細はスキル **`novel-story-reflection`** を参照してください。
 
 ```mermaid
@@ -1695,7 +1807,7 @@ flowchart TD
 
 **起動**:
 
-- `design` は、企画の Gate B の **B4.5** で必ず実行する（新規企画と、明示された Gate B 再実施。手順はスキル **`novel-planning`**）。Gate B の外では、Editor Score と `text` 監査の開始時の **設定鮮度チェック**（`tools/novel_audit_freshness.py check`）で未監査なら、評価の前に1回自動で実行して評価へ戻る（`起動: pre_review`）。First Reader / Interest Check / Reader Walk では鮮度チェックをしない。ユーザーが設定3点の改稿を指示した作業の完了報告では、行末に `設定資料の一貫性を監査して` を示す。
+- `design` は、企画の Gate B の **B4.5** で必ず実行する（新規企画と、明示された Gate B 再実施。手順はスキル **`novel-planning`**）。Gate B の外では、Editor Score と `text` 監査の開始時の **設定鮮度チェック**（`tools/novel_audit_freshness.py check`）で未監査なら、評価の前に1回自動で実行して評価へ戻る（`起動: pre_review`）。First Reader / Interest Check / Reader Walk では鮮度チェックをしない。作者の依頼で設定の意味を変更した場合は `novel-planning`「Gate B の外での設定改稿」で鮮度を判定し、必要なら一度だけ `post_revision` で design を監査する。
 - `text` は自動実行しない。本文保存の完了報告の次手に指示文を出し、ユーザーが依頼したときだけ実行する。
 - 「一貫性を監査して」だけなら、本文が1章以上あれば `text`、なければ `design`。
 

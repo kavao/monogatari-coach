@@ -201,6 +201,8 @@ def main(argv: list[str] | None = None) -> int:
     _add_work(pub)
     pub.add_argument("--scene-id", required=True)
     pub.add_argument("--run-id", required=True)
+    pub.add_argument("--approved-overlap", action="store_true",
+                     help="author explicitly accepted the overlapping edits")
     pub.add_argument("--authorization", required=True,
                      help="source of the user's scoped publish request")
     pub.add_argument("--observations", type=Path)
@@ -251,7 +253,7 @@ def main(argv: list[str] | None = None) -> int:
                 Path(args.work),
                 scene_id=args.scene_id,
                 run_id=args.run_id,
-                authorization=args.authorization,
+                authorization=args.authorization, approved_overlap=args.approved_overlap,
                 repo_root=args.repo_root,
                 observations_path=args.observations,
                 dry_run=args.dry_run,

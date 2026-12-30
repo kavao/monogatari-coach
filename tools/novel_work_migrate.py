@@ -37,6 +37,7 @@ TOOLS_DIR = Path(__file__).resolve().parent
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
+from fs_retry import rename_retry  # noqa: E402
 from work_paths import (  # noqa: E402
     DIR_KIND_ROOTS,
     MIGRATING_DIR,
@@ -389,11 +390,11 @@ def _move_legacy_aside(work: Path, unit: Unit, manifest: list[dict[str, Any]], o
         old.mkdir(exist_ok=True)
         for index, item in enumerate(manifest):
             source = work / item["legacy"]
-            os.rename(source, old / source.name)
+            rename_retry(source, old / source.name)
             if index == 0:
                 _checkpoint("aside:first")
         return
-    os.rename(legacy_location(work, unit.kind, unit.unit_id), old)
+    rename_retry(legacy_location(work, unit.kind, unit.unit_id), old)
 
 
 def _discard(path: Path) -> None:
@@ -498,7 +499,7 @@ def migrate_book_matter(work: Path) -> str | None:
     _write_json(marker, record)
     _checkpoint("matter:prepared")
     target.parent.mkdir(parents=True, exist_ok=True)
-    os.rename(legacy, target)
+    rename_retry(legacy, target)
     record["state"] = "moved"
     _write_json(marker, record)
     _checkpoint("matter:moved")
@@ -646,7 +647,7 @@ def migrate_loose_staging(work: Path) -> list[str]:
         if target.exists():
             raise MigrationError("LEFTOVER", f"{relative}: 移し先が既にある: {_rel(work, target)}")
         target.parent.mkdir(parents=True, exist_ok=True)
-        os.rename(source, target)
+        rename_retry(source, target)
         moved.append(f"{relative} → {_rel(work, target)}")
     return moved
 
@@ -767,7 +768,7 @@ def recover_unit(work: Path, marker: Path) -> str:
             for item in manifest:
                 remaining = work / item["legacy"]
                 if remaining.is_file():
-                    os.rename(remaining, old / remaining.name)
+                    rename_retry(remaining, old / remaining.name)
         _discard(old)
         _discard(staging)
         marker.unlink(missing_ok=True)
@@ -787,7 +788,7 @@ def _finish_placement(work: Path, unit: Unit, staging: Path) -> None:
         return
     if not target.exists():
         target.parent.mkdir(parents=True, exist_ok=True)
-        os.rename(staging, target)
+        rename_retry(staging, target)
 
 
 def _restore_legacy(
@@ -799,12 +800,12 @@ def _restore_legacy(
             source = old / Path(item["legacy"]).name
             target = work / item["legacy"]
             if not target.exists() and source.is_file():
-                os.rename(source, target)
+                rename_retry(source, target)
     else:
         legacy_dir = legacy_location(work, unit.kind, unit.unit_id)
         if not legacy_dir.exists() and old.is_dir():
             legacy_dir.parent.mkdir(parents=True, exist_ok=True)
-            os.rename(old, legacy_dir)
+            rename_retry(old, legacy_dir)
     if not all(
         (work / item["legacy"]).is_file() and _sha256(work / item["legacy"]) == item["sha256"] for item in manifest
     ):

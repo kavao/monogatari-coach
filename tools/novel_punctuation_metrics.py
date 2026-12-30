@@ -6,11 +6,16 @@
 地の文と会話文を分離し、読点密度・一文あたり読点数・平均文長・
 接続助詞後読点率・句点誤配置を出す。既定は計測のみ。
 --gate を付けたときだけ、短文かつ高密度の合否を終了コードで返す。
+
+「の」の連鎖（地の文で「の」を NO_CHAIN_MIN 個以上含む文の割合）は助言だけを出し、合否と終了コードに使わない。
+読点を打たずに「の」をつないで文を長くすると、ゲートは通っても読みにくくなる（計画
+_workingspace/plans/20261114_model-adaptive-writing-support.md §12 R2・§14.4。126作品の中央値 3.6%、上位1割の境 11.5%）。
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import statistics
@@ -39,10 +44,20 @@ GATE_DENSITY_MAX = 36.0
 GATE_MEAN_LEN_MIN = 28.0
 GATE_MIN_NARRATION_CHARS = 800
 
+# 「の」の連鎖の助言（合否に使わない）。
+NO_PARTICLE = "の"
+NO_CHAIN_MIN = 5
+NO_CHAIN_ADVISORY_RATE = 0.15
+NO_CHAIN_MIN_SENTENCES = 20
+
 
 def extract_body(text: str) -> str:
+    from chapter_status import strip_for_measure
+
     body = strip_yaml_front_matter(text)
     body = _PUBLISHING_DIRECTIVE.sub("", body)
+    # 章末ステータスのブロックと通知の行は句読点の測定に入れない（CHAPTER_STATUS）。
+    body = strip_for_measure(body)
     kept: list[str] = []
     for line in body.splitlines():
         if HEADING_OR_META.match(line):
@@ -139,6 +154,7 @@ def measure_text(text: str) -> dict[str, Any]:
     sentence_lens = [len(s) for s in sentences]
     commas_per_sentence = [float(s.count(COMMA)) for s in sentences]
 
+    no_chain_count = sum(1 for s in sentences if s.count(NO_PARTICLE) >= NO_CHAIN_MIN)
     conj_count = len(CONJ_AFTER_COMMA.findall(body))
     period_before_close = body.count("。」")
     period_inside_dialogue = sum(d.count("。") for d in dialogues)
@@ -167,6 +183,8 @@ def measure_text(text: str) -> dict[str, Any]:
         "conjunction_after_comma_rate": _ratio(conj_count, comma_total),
         "period_before_close": period_before_close,
         "period_inside_dialogue": period_inside_dialogue,
+        "no_chain_sentence_count": no_chain_count,
+        "no_chain_sentence_rate": _ratio(no_chain_count, len(sentences)),
         "_sentence_lens": sentence_lens,
         "_commas_per_sentence": commas_per_sentence,
     }
@@ -184,8 +202,10 @@ def _novel_key(path: Path, repo_root: Path) -> str:
 
 
 def measure_file(path: Path, repo_root: Path) -> dict[str, Any]:
-    text = path.read_text(encoding="utf-8")
+    raw = path.read_bytes()
+    text = raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
     metrics = measure_text(text)
+    metrics["_sha256"] = hashlib.sha256(raw).hexdigest()
     try:
         rel = path.relative_to(repo_root).as_posix()
     except ValueError:
@@ -232,6 +252,31 @@ def evaluate_gate(metrics: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def evaluate_no_chain(metrics: dict[str, Any]) -> dict[str, Any]:
+    """「の」の連鎖の助言。合否ではない（status は advise / ok / skip）。"""
+    rate = metrics.get("no_chain_sentence_rate")
+    count = metrics.get("sentence_count_narration") or 0
+    label = metrics.get("path") or metrics.get("label") or metrics.get("novel") or ""
+    result: dict[str, Any] = {
+        "label": label,
+        "no_chain_sentence_count": metrics.get("no_chain_sentence_count"),
+        "sentence_count_narration": count,
+        "no_chain_sentence_rate": rate,
+        "rule": f"「{NO_PARTICLE}」を{NO_CHAIN_MIN}個以上含む地の文の割合 > {NO_CHAIN_ADVISORY_RATE:.0%}",
+    }
+    if count < NO_CHAIN_MIN_SENTENCES or rate is None:
+        result["status"] = "skip"
+        result["reason"] = f"地の文の文が {NO_CHAIN_MIN_SENTENCES} 未満"
+        return result
+    if rate > NO_CHAIN_ADVISORY_RATE:
+        result["status"] = "advise"
+        result["reason"] = "「の」でつないだ長い文が多い。文を分けるか、動詞で書く"
+        return result
+    result["status"] = "ok"
+    result["reason"] = "目安内"
+    return result
+
+
 def evaluate_gates(rows: list[dict[str, Any]]) -> dict[str, Any]:
     results = [evaluate_gate(row) for row in rows]
     failed = [row for row in results if row["status"] == "fail"]
@@ -253,6 +298,7 @@ def merge_metrics(rows: list[dict[str, Any]], *, label: str) -> dict[str, Any]:
     comma_dialogue = sum(r["comma_dialogue"] for r in rows)
     sentence_count = sum(r["sentence_count_narration"] for r in rows)
     conj_count = sum(r["conjunction_after_comma_count"] for r in rows)
+    no_chain_count = sum(r.get("no_chain_sentence_count", 0) for r in rows)
     sentence_lens: list[int] = []
     commas_per_sentence: list[float] = []
     for row in rows:
@@ -284,6 +330,8 @@ def merge_metrics(rows: list[dict[str, Any]], *, label: str) -> dict[str, Any]:
         "conjunction_after_comma_rate": _ratio(conj_count, comma_total),
         "period_before_close": sum(r["period_before_close"] for r in rows),
         "period_inside_dialogue": sum(r["period_inside_dialogue"] for r in rows),
+        "no_chain_sentence_count": no_chain_count,
+        "no_chain_sentence_rate": _ratio(no_chain_count, sentence_count),
     }
 
 
@@ -358,6 +406,10 @@ def print_summary(merged: dict[str, Any]) -> None:
         f"  句点誤配置: 閉じ括弧直前 {merged['period_before_close']} / "
         f"セリフ内 {merged['period_inside_dialogue']}"
     )
+    print(
+        f"  「{NO_PARTICLE}」{NO_CHAIN_MIN}個以上の文: {merged.get('no_chain_sentence_count', 0)}"
+        f"（{_fmt_pct(merged.get('no_chain_sentence_rate'))}）"
+    )
 
 
 def _print_gate(report: dict[str, Any]) -> None:
@@ -375,6 +427,49 @@ def _print_gate(report: dict[str, Any]) -> None:
             f"密度 {density} / 文長 {mean_len} / {row['reason']}"
         )
     print(f"  合計: {report['status']}（fail {report['fail_count']}）")
+
+
+def _print_no_chain(rows: list[dict[str, Any]]) -> None:
+    advised = [evaluate_no_chain(row) for row in rows]
+    advised = [row for row in advised if row["status"] == "advise"]
+    print("")
+    print(f"「{NO_PARTICLE}」の連鎖（助言・合否に使わない）: 目安 {NO_CHAIN_ADVISORY_RATE:.0%} 超が {len(advised)} 件")
+    for row in advised:
+        print(f"  advise: {row['label'] or '（無題）'} {_fmt_pct(row['no_chain_sentence_rate'])}｜{row['reason']}")
+
+
+def _check_exception(record_path: Path, target: Path, row: dict[str, Any]) -> dict[str, Any]:
+    """演出の採否は読み比べで決める。ここでは版・対象・判断記録を検証する。"""
+    from inspection_flags import InspectionFlag, load_inspection_flags
+
+    if target.parent.name != "_novel_text" or not target.match("novel_text*.md"):
+        raise ValueError("例外は _novel_text/novel_text*.md に限定します")
+    flags = load_inspection_flags(target.parent.parent / "config.md")
+    if flags.metron != InspectionFlag.OFF or flags.chronos != InspectionFlag.OFF:
+        raise ValueError("例外は METRON / CHRONOS OFF 専用です")
+    record = json.loads(record_path.read_text(encoding="utf-8-sig"))
+    if not isinstance(record, dict) or record.get("path") != row["path"] or record.get("sha256") != row["_sha256"]:
+        raise ValueError("例外記録の対象ファイルまたは版が一致しません")
+    for key in ("reason", "comparison", "reviewer"):
+        if not isinstance(record.get(key), str) or not record[key].strip():
+            raise ValueError(f"例外記録に {key} が必要です")
+    raw = target.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != row["_sha256"]:
+        raise ValueError("検査中に対象の版が変わりました")
+    from chapter_status import status_line_numbers
+
+    text = raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+    lines = text.splitlines()
+    front_lines = len(lines) - len(strip_yaml_front_matter(text).splitlines())
+    number = record.get("line")
+    if (
+        type(number) is not int
+        or not front_lines < number <= len(lines)
+        or number in status_line_numbers(text)
+        or not extract_body(lines[number - 1]).strip()
+    ):
+        raise ValueError("line に本文の行番号を指定してください")
+    return {key: record[key] for key in ("path", "sha256", "line", "reason", "comparison", "reviewer")}
 
 
 def main() -> int:
@@ -416,7 +511,10 @@ def main() -> int:
         default=None,
         help="リポジトリルート（未指定時は本スクリプトの親の親）",
     )
+    parser.add_argument("--exception-file", type=Path, help="OFF の単一稿に対する演出上の例外記録（JSON）")
     args = parser.parse_args()
+    if args.exception_file and (not args.gate or args.all or len(args.paths) != 1 or not args.paths[0].is_file()):
+        parser.error("--exception-file は --gate と単一の章ファイルを指定してください")
 
     script_dir = Path(__file__).resolve().parent
     repo_root = (args.repo_root or script_dir.parent).resolve()
@@ -461,6 +559,17 @@ def main() -> int:
 
     totals = merge_metrics(files, label="合計")
     gate_report = evaluate_gates(files) if args.gate else None
+    if gate_report and len(files) == 1:
+        gate_report["sha256"] = files[0]["_sha256"]
+    if args.exception_file and gate_report and gate_report["status"] == "fail":
+        try:
+            gate_report["exception"] = _check_exception(args.exception_file, targets[0], files[0])
+        except (OSError, ValueError) as exc:
+            print(f"例外を適用できません: {exc}", file=sys.stderr)
+            gate_report["decision"] = "rejected_exception"
+        else:
+            gate_report["decision"] = "accepted_exception"
+    blocked = bool(gate_report and gate_report["status"] == "fail" and "exception" not in gate_report)
     payload = {
         "files": [public_metrics(row) for row in files],
         "novels": [public_metrics(row) for row in novels],
@@ -468,10 +577,11 @@ def main() -> int:
     }
     if gate_report is not None:
         payload["gate"] = gate_report
+    payload["no_chain_advisory"] = [evaluate_no_chain(row) for row in files]
 
     if args.json:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
-        if gate_report is not None and gate_report["status"] == "fail":
+        if blocked:
             return 1
         return 0
 
@@ -480,9 +590,13 @@ def main() -> int:
     else:
         print_table(files, title_key="path")
     print_summary(totals)
+    _print_no_chain(files)
     if gate_report is not None:
         _print_gate(gate_report)
-        if gate_report["status"] == "fail":
+        if "exception" in gate_report:
+            decision = gate_report["exception"]
+            print(f"例外適用（判定は fail） L{decision['line']} {decision['reason']} / {decision['sha256']}")
+        if blocked:
             return 1
     return 0
 

@@ -210,18 +210,20 @@ def repeat_report(
     n: int = PHRASE_CHARS,
     limit: int = REPEAT_LIMIT,
     top: int = 12,
+    allowed: Iterable[str] = (),
 ) -> list[tuple[str, int, int]]:
     """後の稿で limit 回以上出る語句の、前後の回数（増えたもの・多い順）。"""
 
     before_texts = list(before_texts)
     after_texts = list(after_texts)
-    before = phrase_counts(before_texts, n)
-    after = phrase_counts(after_texts, n)
+    allowed = tuple(allowed)
+    before = phrase_counts(before_texts, n, allowed)
+    after = phrase_counts(after_texts, n, allowed)
     ranked = sorted(((phrase, count) for phrase, count in after.items()
                      if count >= limit and count > before[phrase]),
                     key=lambda item: (-item[1], item[0]))
-    return [(phrase, count_phrase(before_texts, phrase), count_phrase(after_texts, phrase))
-            for phrase, _ in _distinct(ranked, top, _corpus(after_texts))]
+    return [(phrase, count_phrase(before_texts, phrase, allowed), count_phrase(after_texts, phrase, allowed))
+            for phrase, _ in _distinct(ranked, top, _corpus(after_texts, allowed))]
 
 
 def style_rules_text(avoid: Iterable[str]) -> str:
@@ -236,21 +238,23 @@ def style_rules_text(avoid: Iterable[str]) -> str:
 def repeated_phrase_lines(
     lines: Iterable[tuple[int, str]],
     *,
+    allowed: Iterable[str] = (),
     n: int = PHRASE_CHARS,
     limit: int = REPEAT_LIMIT,
 ) -> list[tuple[str, int, int]]:
     """(行番号, 行) の並びから、limit 回以上出る語句と回数、limit 回目の行番号を返す（清書の材料）。"""
 
     lines = list(lines)
+    allowed = tuple(allowed)
     seen: dict[str, list[int]] = {}
     for number, line in lines:
         for sentence in sentences(line):
-            for phrase in sentence_phrases(sentence, n):
+            for phrase in sentence_phrases(sentence, n, allowed):
                 seen.setdefault(phrase, []).append(number)
     ranked = sorted(((phrase, len(numbers)) for phrase, numbers in seen.items()
                      if len(numbers) >= limit), key=lambda item: (-item[1], item[0]))
     result = []
-    corpus = _corpus(line for _, line in lines)
+    corpus = _corpus((line for _, line in lines), allowed)
     for phrase, count in _distinct(ranked, None, corpus):
         # つないだ語句は元の語句の行を持たないので、先頭の n 字で行番号を引く。
         result.append((phrase, count, seen[phrase[:n]][limit - 1]))

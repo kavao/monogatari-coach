@@ -34,6 +34,7 @@ from .errors import BridgeError, ErrorDocument, ErrorItem
 from .hashes import (
     EMPTY_RAW_SHA256,
     EMPTY_TEXT_SHA256,
+    normalize_body,
     raw_sha256,
     read_normalized,
     text_sha256,
@@ -87,6 +88,57 @@ from .storage import (
     write_text,
 )
 
+_STATUS_BLOCK_MARK = re.compile(r"<!--\s*status:(?:begin|end)\s*-->")
+_BEAT_MARK = re.compile(r"<!--beat:[A-Za-z0-9_-]+-->")
+
+
+def _plain_body(text: str) -> str:
+    """印と空行を除いた本文（印つきの稿と印の無い稿を本文で照合するため）。"""
+    return "\n".join(line for line in normalize_body(text).splitlines() if line.strip())
+
+
+def matching_marked_drafts(root: Path, scene_id: str, text: str) -> list[str]:
+    """本文が同じで Beat の印を持つ稿（METRON 場面の marked.*.md・adopted.*.md）。"""
+    metron = metron_scene_dir(root, scene_id)
+    if not metron.is_dir():
+        return []
+    target = _plain_body(text)
+    names: list[str] = []
+    for path in sorted([*metron.glob("marked.*.md"), *metron.glob("adopted.*.md")]):
+        try:
+            body = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        if _BEAT_MARK.search(body) and _plain_body(body) == target:
+            names.append(path.name)
+    return names
+
+
+def _unmarked_hint(matches: list[str]) -> str:
+    if matches:
+        return "a marked draft with the same body exists: " + ", ".join(matches)
+    return "no marked draft with the same body was found; place the markers again (locate-quote)"
+
+
+def _refuse_unmarked_candidate(root: Path, request: "RequestDocument", candidate: Path) -> None:
+    """METRON ON の場面の候補は Beat の印を要る。印の無い稿は受け取らずに止める（計画 §14 案 A）。
+
+    印の無い稿は検査で全 Beat が欠落になり、本文の欠陥と取り違えやすい。本文が同じ印つきの稿が
+    残っていれば、その名前を出す。
+    """
+    text = candidate.read_text(encoding="utf-8")
+    if _BEAT_MARK.search(text):
+        return
+    matches = matching_marked_drafts(root, request.scene_id, text)  # 走査は1回だけ
+    raise BridgeError(
+        "JOB_CONFLICT",
+        "METRON candidates need Beat markers (<!--beat:ID-->); " + _unmarked_hint(matches),
+        refs={"matches": matches},
+    )
+
+
+_UNCALIBRATED_NOTE = "V1 classify skipped; Beat mapping, truncation and fixed dialogue checked at publish"
+
 
 def work_root_of(path: Path) -> Path:
     root = path.resolve()
@@ -124,6 +176,82 @@ def allocate_request_id(work_root: Path) -> str:
             if suffix.isdigit():
                 numbers.append(int(suffix))
     return f"WRQ-{next_index(numbers):04d}"
+
+
+def _fixed_dialogue_warning(root: Path, scene_id: str) -> str:
+    """章の全場面を合算する。未設計の後続場面もあり得るので案内だけにする。"""
+    from collections import Counter
+    import yaml
+    from story_reflection_op import chapter_fixed_dialogue
+    from work_paths import iter_unit_ids
+
+    match = re.fullmatch(r"ch(\d+)-\d+", scene_id)
+    design = root / "design_specification.md"
+    if not match or not design.is_file():
+        return ""
+    chapter = int(match[1])
+    try:
+        expected = Counter(chapter_fixed_dialogue(design.read_text(encoding="utf-8"), chapter))
+        if not expected:
+            return ""
+        for name in iter_unit_ids(root, "metron"):
+            sibling = re.fullmatch(r"ch(\d+)-\d+", name)
+            if not sibling or int(sibling[1]) != chapter:
+                continue
+            path = metron_scene_dir(root, name) / "beats.yaml"
+            if path.is_file():
+                for beat in load_beat_plan(path).beats:
+                    expected.subtract(beat.fixed_dialogue)
+    except (OSError, ValueError, yaml.YAMLError, BridgeError):
+        return f"\n警告　第{chapter}章の確定台詞を全場面と照合できませんでした。"
+    missing = sum(count for count in expected.values() if count > 0)
+    if not missing:
+        return ""
+    return (f"\n警告　第{chapter}章の確定台詞が{missing}件、Beat の fixed_dialogue に未登録です。"
+            "未作成の場面に含まれる場合を除き、割り当てを確認してください。")
+
+
+_CHAPTER_FIELD_KINDS = frozenset(
+    {RequestKind.NEW, RequestKind.APPEND, RequestKind.LOCAL_EXPAND}
+)
+_SCENE_CHAPTER_RE = re.compile(r"^ch(\d+)")
+
+
+def _guard_chapter_fields(
+    root: Path,
+    scene_id: str,
+    request_kind: RequestKind,
+    repo_root: Path,
+) -> None:
+    """本線の執筆（new / append / local_expand）で、必須の章欄が無ければ prepare を止める。"""
+    if request_kind not in _CHAPTER_FIELD_KINDS:
+        return
+    match = _SCENE_CHAPTER_RE.match(scene_id)
+    if match is None:
+        return
+    chapter = int(match.group(1))
+    import format_manifest as nfm
+
+    try:
+        state = nfm.resolve_work_profiles(root, repo_root)
+    except nfm.ManifestError as error:
+        raise BridgeError(
+            "FORMAT_MANIFEST_INVALID",
+            f"フォーマット定義が読めない: {error}",
+            refs={"path": nfm.MANIFEST_NAME},
+        ) from error
+    if state.declined or not state.active:
+        return
+    design_path = root / "design_specification.md"
+    design_text = design_path.read_text(encoding="utf-8-sig") if design_path.is_file() else ""
+    blocks, _dups = nfm.parse_chapter_blocks(design_text) if design_text else ({}, [])
+    message = nfm.blocking_chapter_message(chapter, blocks.get(chapter, ""), state.active_profiles)
+    if message:
+        raise BridgeError(
+            "CHAPTER_FIELDS",
+            message,
+            refs={"path": "design_specification.md", "chapter": chapter},
+        )
 
 
 def prepare(
@@ -193,9 +321,28 @@ def _prepare_locked(
         raise BridgeError("CONFIG_ERROR", str(error), refs={"path": "config.md"}) from error
     if flags.metron is InspectionFlag.OFF and flags.chronos is InspectionFlag.OFF:
         return 0, "skipped: METRON and CHRONOS are OFF; no run created"
+    _guard_chapter_fields(root, scene_id, request_kind, repo_root)
     rel_text = work_rel_path(text_path, field="target.text_path")
     text_file = resolve_work_path(root, rel_text, field="target.text_path")
     text_exists = text_file.is_file()
+    if Path(rel_text).parts[0].casefold() == "novels":
+        raise BridgeError(
+            "UNKNOWN_REF",
+            "text path must be relative to the work folder, not novels/",
+            refs={"path": rel_text},
+        )
+    if request_kind is RequestKind.STATUS_BLOCK:
+        return _prepare_status_block(
+            root,
+            scene_id=scene_id,
+            rel_text=rel_text,
+            text_file=text_file,
+            model_id=model_id,
+            repo_root=repo_root,
+            flags=flags,
+            dry_run=dry_run,
+            allow_publish=allow_publish,
+        )
     if not text_exists and request_kind is not RequestKind.NEW:
         raise BridgeError(
             "UNKNOWN_REF",
@@ -293,6 +440,7 @@ def _prepare_locked(
                 )
             )
     metron_dir = metron_scene_dir(root, scene_id) if flags.metron is InspectionFlag.ON else None
+    warning = _fixed_dialogue_warning(root, scene_id) if metron_dir else ""
     extra = _input_rel_paths(root, request)
     dest = run_dir(root, scene_id, run_id)
     if dry_run:
@@ -306,7 +454,7 @@ def _prepare_locked(
             metron_root=metron_dir,
             extra_hashes=extra,
         )
-        return 0, f"would prepare: {dest}"
+        return 0, f"would prepare: {dest}{warning}"
 
     dest.mkdir(parents=True, exist_ok=True)
     write_model(dest / "request.yaml", request)
@@ -335,7 +483,78 @@ def _prepare_locked(
             request_id=request_id,
         ),
     )
-    return 0, f"prepared: {dest}"
+    return 0, f"prepared: {dest}{warning}"
+
+
+def _prepare_status_block(
+    root: Path,
+    *,
+    scene_id: str,
+    rel_text: str,
+    text_file: Path,
+    model_id: str,
+    repo_root: Path,
+    flags,
+    dry_run: bool,
+    allow_publish: bool,
+) -> tuple[int, str]:
+    """章末ステータスのブロックだけを更新する run。契約・Beat・CHRONOS の入力は使わない。"""
+
+    from .status_block import chapter_of
+
+    if flags.metron is not InspectionFlag.ON:
+        raise BridgeError(
+            "CONFIG_ERROR",
+            "status_block is for METRON ON works; use tools/novel_status_display.py write when METRON is OFF",
+        )
+    if not allow_publish:
+        raise BridgeError("PERMISSION_DENIED", "status_block runs need --allow-publish")
+    if not text_file.is_file():
+        raise BridgeError("UNKNOWN_REF", f"text file not found: {rel_text}", refs={"path": rel_text})
+    chapter_of(scene_id)
+    run_id = allocate_run_id(root, scene_id)
+    request_id = allocate_request_id(root)
+    request = RequestDocument(
+        schema=SCHEMA,
+        request_id=request_id,
+        run_id=run_id,
+        work_rel=root.name,
+        scene_id=scene_id,
+        request_kind=RequestKind.STATUS_BLOCK,
+        target=TargetSpec.model_validate({
+            "text_path": rel_text,
+            "selector": None,
+            "base_raw_sha256": raw_sha256(text_file),
+            "base_text_sha256": text_sha256(text_file.read_text(encoding="utf-8")),
+            "base_exists": True,
+        }),
+        model=ModelRef(
+            id=model_id,
+            calibrated=peek_model_calibrated(repo_root / "config" / "metron_models.yaml", model_id),
+        ),
+        permissions=Permissions(draft=True, repair=False, publish=True, event_patch=False),
+        flags=FlagPair(
+            metron=FlagValue(flags.metron.value),
+            chronos=FlagValue(flags.chronos.value),
+        ),
+    )
+    dest = run_dir(root, scene_id, run_id)
+    if dry_run:
+        return 0, f"would prepare status_block: {dest}"
+    dest.mkdir(parents=True, exist_ok=True)
+    write_model(dest / "request.yaml", request)
+    append_journal(
+        dest / "journal.jsonl",
+        JournalEntry(
+            schema=SCHEMA,
+            at=now_iso(),
+            action=JournalAction.PREPARE,
+            run_id=run_id,
+            request_id=request_id,
+            note="status_block",
+        ),
+    )
+    return 0, f"prepared status_block: {dest}"
 
 
 @locked_scene
@@ -360,8 +579,17 @@ def receive(
     if not candidate.is_file():
         raise BridgeError("UNKNOWN_REF", f"candidate not found: {candidate}")
     _refuse_receive_after_publish(dest)
+    if request.request_kind is not RequestKind.STATUS_BLOCK and _STATUS_BLOCK_MARK.search(
+        candidate.read_text(encoding="utf-8")
+    ):
+        raise BridgeError(
+            "JOB_CONFLICT",
+            "scene candidates must not contain status:begin / status:end; use a status_block run",
+        )
     incoming = raw_sha256(candidate)
     _refuse_receive_after_terminal_repair(dest, incoming)
+    if request.flags.metron is FlagValue.ON and request.request_kind is not RequestKind.STATUS_BLOCK:
+        _refuse_unmarked_candidate(root, request, candidate)
     refs_path = dest / "artifact_refs.json"
     refs = (
         load_json_model(refs_path, ArtifactRefsDocument)
@@ -403,7 +631,7 @@ def receive(
             ),
         )
         return 0, f"received (unchanged): {source}"
-    if request.flags.metron is FlagValue.ON:
+    if request.flags.metron is FlagValue.ON and request.request_kind is not RequestKind.STATUS_BLOCK:
         metron = metron_scene_dir(root, request.scene_id)
         metron.mkdir(parents=True, exist_ok=True)
         stored = _next_versioned_path(metron, "marked", ".md")
@@ -450,6 +678,11 @@ def inspect(
     root = work_root_of(work_root)
     dest = run_dir(root, scene_id, run_id)
     request = load_model(dest / "request.yaml", RequestDocument)
+    if request.request_kind is RequestKind.STATUS_BLOCK:
+        raise BridgeError(
+            "JOB_CONFLICT",
+            "status_block runs are not inspected (the block is not a Beat); run publish directly",
+        )
     _assert_base_text_current(root, request)
     _assert_received_candidates_current(root, dest)
     inspect_path, normalized, inspect_sha = _resolve_inspect_edition(
@@ -581,14 +814,17 @@ def inspect(
         ],
         open_issues=[item.model_dump(mode="json", by_alias=True) for item in errors],
         next_action=None,
+        length_status=(None if floor_met is None else "ok" if floor_met else "refine_pending"),
     )
     repair_active = False
+    repair_tried = False
     repair_path = dest / "repair_state.json"
     if repair_path.is_file():
         from .repair import read_state
         from metron.repair_steps import history_summary
         repair = read_state(repair_path)
         repair_active = repair.status == "active"
+        repair_tried = repair.status in {"completed", "escalated"}
         report.repair_history = history_summary(repair.session)
         for skipped in repair.skipped_jobs:
             report.repair_history.append({
@@ -617,6 +853,7 @@ def inspect(
         text_state=report.text_state,
         blocking=bool(blocking),
         repair_active=repair_active,
+        repair_tried=repair_tried,
     )
     write_model(dest / "report.json", report, json_format=True)
     write_text(dest / "report.md", _render_report_md(report))
@@ -637,7 +874,10 @@ def inspect(
         return 1, f"inspect findings: {dest / 'report.json'}"
     if defer_c1 and any(item.code == "TEXT_STATE_UNVERIFIED" for item in errors):
         return 0, f"inspected (C1 deferred while repair active): {dest / 'report.json'}"
-    return 0, f"inspected: {dest / 'report.json'}"
+    pending = next((item.note for item in report.findings if item.code == "LENGTH_REFINE_PENDING"), None)
+    uncalibrated = next((item.note for item in report.findings if item.code == "MODEL_UNCALIBRATED"), None)
+    details = [item for item in (pending, uncalibrated) if item]
+    return 0, f"inspected: {dest / 'report.json'}" + ("; " + "; ".join(details) if details else "")
 
 
 def status(work_root: Path, *, scene_id: str, run_id: str) -> tuple[int, str]:
@@ -750,9 +990,36 @@ def _inspect_metron(
         path = metron / name
         refs.metron[key] = ArtifactRef(path=_rel(root, path), raw_sha256=raw_sha256(path))
     write_model(refs_path, refs, json_format=True)
+    from fixed_dialogue import fixed_dialogue_mismatches
+    from .repair import required_repair_reasons
+    clean_text = (metron / f"draft.{edition:03d}.md").read_text(encoding="utf-8")
+    # 校正なしで決まる必須（Beat の対応の崩れと打ち切り）。打ち切りは校正済みなら分類の指摘に出るので、
+    # そちらでは重ねない。
+    precheck = required_repair_reasons(metrics, beats, None, clean_text, spans)
+    mapping_notes = [ReportFinding(code=reason, note="Beat mapping requires repair")
+                     for reason in precheck if reason not in {"GenerationTruncated", "FixedDialogueMismatch"}]
+    if "FixedDialogueMismatch" in precheck:
+        ids = fixed_dialogue_mismatches(beats, clean_text, spans)
+        mapping_notes.append(ReportFinding(code="FixedDialogueMismatch",
+                                           note="確定台詞の原文と順番を確認する Beat: " + ", ".join(ids)))
+    marked_text = marked.read_text(encoding="utf-8")
+    if "coverage" in precheck and not _BEAT_MARK.search(marked_text):
+        # 計画 §14 案 B: 受け取りで止める前の古い run に、印の無い稿が残っている場合の手がかり。
+        mapping_notes.append(ReportFinding(
+            code="BEAT_MARKERS_ABSENT",
+            note="the received draft has no Beat markers, so every Beat reads as missing; "
+                 + _unmarked_hint(matching_marked_drafts(root, request.scene_id, marked_text))))
+    truncation_notes = [ReportFinding(code="GenerationTruncated",
+                                      note=f"finish_reason={metrics.metrics.finish_reason!r}; generation was cut off")
+                        for reason in precheck if reason == "GenerationTruncated"]
     floor_met = metrics.metrics.scene.chars >= beats.generation.chars_floor
+    length_notes = [] if floor_met else [ReportFinding(
+        code="LENGTH_REFINE_PENDING",
+        note=f"分量は清書待ち（場面 {metrics.metrics.scene.chars} / 床 {beats.generation.chars_floor} 字）",
+    )]
     if not request.model.calibrated:
-        return ItemStatus.FINDINGS, [], [], floor_met
+        return ItemStatus.FINDINGS, [], [*mapping_notes, *truncation_notes, *length_notes, ReportFinding(
+            code="MODEL_UNCALIBRATED", note=_UNCALIBRATED_NOTE)], floor_met
     try:
         calibration = load_model_calibration(
             repo_root / "config" / "metron_models.yaml",
@@ -762,7 +1029,8 @@ def _inspect_metron(
         return (
             ItemStatus.FINDINGS,
             [],
-            [ReportFinding(code="MODEL_UNCALIBRATED", note="V1 classify skipped; V0 metrics kept")],
+            [*mapping_notes, *truncation_notes, *length_notes,
+             ReportFinding(code="MODEL_UNCALIBRATED", note=_UNCALIBRATED_NOTE)],
             floor_met,
         )
     classified = classify_metrics(metrics, beats, calibration, spans=spans)
@@ -774,7 +1042,7 @@ def _inspect_metron(
         )
         for finding in classified.findings
     ]
-    return ItemStatus.FINDINGS if classified.findings else ItemStatus.SUCCESS, [], notes, floor_met
+    return ItemStatus.FINDINGS if classified.findings or mapping_notes else ItemStatus.SUCCESS, [], [*notes, *mapping_notes, *length_notes], floor_met
 
 
 def _refuse_receive_after_terminal_repair(dest: Path, incoming: str) -> None:
@@ -1129,7 +1397,7 @@ def _remember_metron_sources(
     *,
     marked: ArtifactRef,
 ) -> None:
-    if request.flags.metron is not FlagValue.ON:
+    if request.flags.metron is not FlagValue.ON or request.request_kind is RequestKind.STATUS_BLOCK:
         return
     metron = metron_scene_dir(root, request.scene_id)
     refs.metron = refs.metron or {}
@@ -1271,6 +1539,10 @@ def _render_report_md(report: ReportDocument) -> str:
         f"- CHRONOS登録データ検査: {report.chronos_registered.value}",
         f"- 本文状態照合: {report.text_state.value}",
     ]
+    if report.length_status == "refine_pending":
+        pending = next((item.note for item in report.findings if item.code == "LENGTH_REFINE_PENDING"), None)
+        if pending:
+            lines.append(f"- {pending}")
     if repair_label:
         lines.append(f"- 自動修復: {repair_label}")
     if report.next_action:

@@ -547,6 +547,28 @@ def test_story_sync_warns_when_chapter_written_but_schedule_not_started(tmp_path
     assert result["optional"]["story_sync"]["ok"] is False
 
 
+def test_story_sync_warns_when_chapter_written_but_schedule_unwritten(tmp_path: Path) -> None:
+    """本文があるのにスケジュールが未執筆でも WARNING（未着手と同じ扱い）。"""
+    work = _make_valid_project(tmp_path)
+    _write_design_schedule(work, "- 第1章：完了\n- 第2章：未執筆")
+    _write_chapter(work, "novel_text01.md")
+    _write_chapter(work, "novel_text02.md")
+
+    result = check_novel_project(
+        work,
+        min_file_bytes=_MIN_BYTES,
+        require_tag_md=False,
+        require_manga_dir=False,
+        require_character_structure=False,
+        check_story_sync=True,
+    )
+    assert not any("本文・設計書同期" in i for i in result["issues"])
+    warns = result["warnings"]
+    assert any("第2章" in w and "未執筆" in w for w in warns)
+    assert not any("第1章" in w for w in warns)
+    assert result["optional"]["story_sync"]["ok"] is False
+
+
 def test_story_sync_strict_marks_ng(tmp_path: Path) -> None:
     """--strict-story-sync 相当では食い違いを NG（失敗）扱いにする。"""
     work = _make_valid_project(tmp_path)

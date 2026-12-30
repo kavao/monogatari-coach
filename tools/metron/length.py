@@ -14,6 +14,8 @@ import math
 import re
 import unicodedata
 
+from fixed_dialogue import preserves_dialogue, writer_note
+
 from novel_char_count import count_chars
 
 from pydantic import Field
@@ -33,8 +35,24 @@ LENGTH_TOKEN = "__length__"
 DEFAULT_FINISH_MARGIN = 0.08
 # 清書後が仕上がり目標から数%ずれる程度は誤差として扱い、無理に合わせない（床は別。ルールで厳守）。
 FINISH_SLACK = 0.05
+# 清書後の目標字数と場面の床を判定する閾値。
+LENGTH_TOLERANCE = 0.15
+LENGTH_REPORT_RATIO = 0.10
+FLOOR_SLACK = 0.10
 # D21: Deepen（OP-R）で埋めてよい不足の上限。これ以上の不足は、出来事を足す設計追加へ回す。
 DESIGN_SHORTAGE_LIMIT = 0.10
+# 起草の保存後に子エピソードの案を出す判定（計画 20261216_friendly-sub-episode-proposal D1・D3・D6）。
+# 不足率は床（OFF は章の目標）に対する比で、指示目標に対する DESIGN_SHORTAGE_LIMIT とは分母が違う。
+SUB_EPISODE_PROPOSAL_RATIO = 0.07
+# 「迷ったら出す」の試行: この比以上 PROPOSAL 未満でも、EndingRush が残るか、
+# padding の候補が異なる行に SUB_EPISODE_PADDING_MIN 件以上あれば案を出す。
+SUB_EPISODE_TRIAL_RATIO = 0.05
+SUB_EPISODE_PADDING_MIN = 3
+# 子エピソード1つの見込み字数（初回。167d 第3章の実測は約220字）。
+SUB_EPISODE_EST_CHARS = 220
+# 一回の提示の上限と、章ごとの提案回数の上限。
+SUB_EPISODE_MAX_PRESENTED = 4
+SUB_EPISODE_MAX_ROUNDS = 2
 
 
 def shortage_ratio(target_chars: int, current_chars: int) -> float:
@@ -43,6 +61,61 @@ def shortage_ratio(target_chars: int, current_chars: int) -> float:
     if target_chars <= 0:
         return 0.0
     return max(0, target_chars - current_chars) / target_chars
+
+
+def effective_floor(floor: int) -> int:
+    """場面の床に緩めを適用し、必要な最低字数へ切り上げる。"""
+
+    return math.ceil(round(floor * (1 - FLOOR_SLACK), 6))
+
+
+def target_length_status(target_chars: int, current_chars: int) -> str:
+    """正の目標字数と非負の実測字数から ok / reported / below を返す。
+
+    目標の不足が 10% 以内なら ok、15% 以内なら reported、
+    15% を超えれば below。場面の床は別に判定する。
+    入力が範囲外のときは ValueError を送出する。
+    """
+
+    if target_chars <= 0 or current_chars < 0:
+        raise ValueError("target_chars must be positive and current_chars must be non-negative")
+    ratio = shortage_ratio(target_chars, current_chars)
+    if ratio > LENGTH_TOLERANCE:
+        return "below"
+    if ratio > LENGTH_REPORT_RATIO:
+        return "reported"
+    return "ok"
+
+
+# 全体の深化（規定量調整の増量を含む）で、一度に増やしてよい割合。目標が無いときはこれが上限になる。
+DEEPEN_MAX_GROWTH = 0.15
+
+
+def growth_cap(current_chars: int) -> int:
+    """一度の深化で届いてよい字数の上限（今の字数 × 1.15、切り捨て）。"""
+
+    return math.floor(round(current_chars * (1 + DEEPEN_MAX_GROWTH), 6))
+
+
+def deepen_start_lower(finish_chars: int, floor: int) -> int:
+    """深化を始めてよいかを決める下限（仕上がり目標 × 0.85 と床 × 0.9 の大きい方）。"""
+
+    return max(math.ceil(round(finish_chars * (1 - LENGTH_TOLERANCE), 6)), effective_floor(floor))
+
+
+def can_start_deepen(current_chars: int, finish_chars: int, floor: int) -> bool:
+    """上限まで増やせば許容帯の下限に届く稿だけ始める（計画 §10.1）。届かない稿は指示加筆か設計追加へ。"""
+
+    return growth_cap(current_chars) >= deepen_start_lower(finish_chars, floor)
+
+
+def working_target_chars(finish_chars: int, current_chars: int, *,
+                         margin: float = DEFAULT_FINISH_MARGIN) -> int:
+    """作業目標（仕上がり目標 × 1.08 と今の字数 × 1.15 の小さい方）。"""
+
+    return min(round(finish_chars * (1 + margin)), growth_cap(current_chars))
+
+
 # 引き締め候補の各文の文字が、元文のどれかの文へこの割合以上、順序どおりに含まれること。
 # 迂言の圧縮（「走るという行動を開始した」→「走り出した」）は通し、新しい文を検出する。
 TIGHTEN_CONTAINMENT = 0.6
@@ -64,6 +137,38 @@ class LengthSpec(StrictModel):
     known_facts: str = ""
     # 減量で収束（OP-C）してよい子エピソード。作者が episodes.yaml に登録したものだけ。
     episodes: list[ChildEpisode] = Field(default_factory=list)
+    # 欠落 Beat を埋めたあとの字数で +15% の上限を当て直す（計画 §15.2）。新しく始めた調整だけ True。
+    # 古い調整は再生の結果を変えないよう False のまま（従来の D21 の不足率で判定する）。
+    recap_after_fill: bool = False
+    # 欠落を埋めたあとに抑えた作業目標。再生のたびに同じ値になる（完了判定・引き締め・収束が使う）。
+    capped_chars: int | None = None
+    # 欠落 Beat の埋めで新規事実の指示を出さず、意図の出来事だけを書かせる（計画 §16.4）。
+    # プロンプトが変わるので新しく始めた調整だけ True（古い記録の再生でジョブの照合を壊さない）。
+    fill_intent_only: bool = False
+
+    def effective_target(self) -> LengthTarget:
+        """作業で使う目標。欠落を埋めたあとに抑えていれば、その字数。"""
+        if self.capped_chars is None or self.capped_chars >= self.target.target_chars:
+            return self.target
+        return self.target.model_copy(update={"target_chars": self.capped_chars})
+
+
+def deepen_window(target: LengthTarget, plan: BeatPlan, current_chars: int) -> tuple[bool, int, int, int]:
+    """全体の深化の開始判定（計画 §10.1）。(届くか, 上限, 許容帯の下限, 作業目標) を返す。
+
+    上限は今の字数 × 1.15、下限は仕上がり目標 × 0.85 と床 × 0.9 の大きい方。作業目標は
+    仕上がり目標 × 1.08 と上限の小さい方（仕上がり目標が無ければ目標と上限の小さい方）。
+    """
+    finish = target.finish_chars if target.finish_chars is not None else target.target_chars
+    if target.scope == "beat":
+        floor = next(beat.budget.chars_hint for beat in plan.beats if beat.id == target.beat_id)
+    else:
+        floor = plan.generation.chars_floor
+    lower = deepen_start_lower(finish, floor)
+    cap = growth_cap(current_chars)
+    working = (working_target_chars(finish, current_chars) if target.finish_chars is not None
+               else min(target.target_chars, cap))
+    return cap >= lower, cap, lower, working
 
 
 @dataclass(frozen=True)
@@ -81,7 +186,8 @@ def resolve_bounds(target: LengthTarget, plan: BeatPlan) -> LengthBounds:
 
     if target.scope == "chapter":
         raise LengthConfigError("chapter scope is not supported by METRON; adjust each scene")
-    scene_floor = plan.generation.chars_floor
+    # 場面の床は緩めた床（床 × 0.9）で守る。Beat の目安（chars_hint）は緩めない。
+    scene_floor = effective_floor(plan.generation.chars_floor)
     if target.scope == "beat":
         beat = next((item for item in plan.beats if item.id == target.beat_id), None)
         if beat is None:
@@ -121,7 +227,7 @@ def finish_bounds(target: LengthTarget, plan: BeatPlan) -> tuple[int, int] | Non
 
     if target.finish_chars is None:
         return None
-    floor = plan.generation.chars_floor
+    floor = effective_floor(plan.generation.chars_floor)
     if target.scope == "beat":
         beat = next(item for item in plan.beats if item.id == target.beat_id)
         floor = beat.budget.chars_hint
@@ -289,6 +395,7 @@ def build_length_deepen_prompt(
         [
             f"Beat {beat.id} の規定量調整（増量）。",
             f"意図: {beat.intent}",
+            *([writer_note(beat.fixed_dialogue)] if beat.fixed_dialogue else []),
             f"この Beat の現在の字数は {current_beat_chars(current_text)}字。",
             f"あと {need_chars}字を目安に足す。{room_chars}字を超えて足さない（許容帯 {bounds.effective_lower}〜{bounds.upper_chars}字）。",
             "使ってよい過去・因果は、次の既出事実リストの範囲に限る:",
@@ -311,6 +418,7 @@ def build_tighten_prompt(beat: Beat, current_text: str, *, reduce_chars: int, mi
     return "\n".join(
         [
             f"Beat {beat.id} の規定量調整（引き締め）。",
+            *([writer_note(beat.fixed_dialogue)] if beat.fixed_dialogue else []),
             f"この Beat の現在の字数は {current_beat_chars(current_text)}字。",
             f"{reduce_chars}字を目安に減らす。{min_chars}字より短くしない。",
             "同義反復・まとめ直し・前置き・迂言と、冗長な修飾だけを削る（意図的な繰り返しは残す）。",
@@ -377,6 +485,7 @@ def length_adjust_impl(
     dispatch: Callable[..., str],
     checkpoint: Callable[[dict[str, str]], None] | None = None,
     allowed_repeats: tuple[str, ...] = (),
+    retarget: Callable[[int], None] | None = None,
 ):
     """一方向の伸縮を ``max_passes`` 回まで行う。却下された候補も回数に数える。"""
 
@@ -418,7 +527,9 @@ def length_adjust_impl(
         if not candidate.strip():
             return
         cleaned = strip_generation_markers(candidate)
-        texts[beat.id] = splice(texts[beat.id], episode, cleaned) if episode else cleaned
+        proposed = splice(texts[beat.id], episode, cleaned) if episode else cleaned
+        if preserves_dialogue(proposed, beat.fixed_dialogue):
+            texts[beat.id] = proposed
 
     def pick(order: list[Beat], operation: str) -> Beat | None:
         for beat in order:
@@ -469,11 +580,12 @@ def length_adjust_impl(
     for beat_id in missing:
         index = next(position for position, beat in enumerate(beat_plan.beats) if beat.id == beat_id)
         prompt = build_beat_prompt(
-            by_id[beat_id], previous_context=_previous_text(index, beat_plan, texts))
+            by_id[beat_id], previous_context=_previous_text(index, beat_plan, texts),
+            include_new_facts=not length.fill_intent_only, intent_only=length.fill_intent_only)
         if checkpoint:
             checkpoint(dict(texts))
         candidate = dispatch("regenerate", beat_id, prompt)
-        if candidate.strip():
+        if candidate.strip() and preserves_dialogue(strip_generation_markers(candidate), by_id[beat_id].fixed_dialogue):
             texts[beat_id] = strip_generation_markers(candidate)
         else:
             unrepaired.append(beat_id)
@@ -488,14 +600,37 @@ def length_adjust_impl(
         }
         unrepaired.extend(beat_id for beat_id in missing
                           if beat_id in still and beat_id not in unrepaired)
-        notes.append("LENGTH_MISSING_FILLED: " + ", ".join(b for b in missing if b not in unrepaired))
+        filled_ids = [b for b in missing if b not in unrepaired]
+        if filled_ids:  # 埋まった Beat が無いときは出さない（計画 §16.3）
+            notes.append("LENGTH_MISSING_FILLED: " + ", ".join(filled_ids))
     if unrepaired:
         escalated.add(LENGTH_TOKEN)
         notes.append("LENGTH_REQUIRED_UNREPAIRED: missing beats were not filled: "
                      + ", ".join(unrepaired))
 
     start_state = "blocked" if unrepaired else band_state(current(), bounds)
-    if missing and start_state == "short":
+    if missing and start_state == "short" and length.recap_after_fill:
+        # 欠落の無い稿と同じ規則を、埋めたあとの字数で当てる（計画 §15.2）。開始時は埋める前の字数で
+        # 上限をかけない（欠落 Beat はほぼ空なので、埋める前の字数では届く・届かないを決められない）。
+        filled = current()
+        reachable, cap, lower, working = deepen_window(target, beat_plan, filled)
+        if not reachable:
+            escalated.add(LENGTH_TOKEN)
+            notes.append(
+                f"DESIGN_DENSITY: {filled} chars after filling missing beats can grow to {cap} "
+                f"(+{DEEPEN_MAX_GROWTH:.0%}) but the band lower is {lower}; do not deepen. "
+                "Propose an instructed addition or child episodes (tools/design_density.py)"
+            )
+            start_state = "design"
+        elif working < target.target_chars:
+            notes.append(f"LENGTH_TARGET_CAPPED: work target {target.target_chars} capped to {working} "
+                         f"(+{DEEPEN_MAX_GROWTH:.0%} of {filled} after filling missing beats)")
+            target = target.model_copy(update={"target_chars": working})
+            bounds = resolve_bounds(target, beat_plan)
+            if retarget:
+                retarget(working)
+            start_state = band_state(current(), bounds)
+    elif missing and start_state == "short":
         # D21: 欠落を埋めたあとも大きく足りない稿は、Deepen へ進まず設計追加へ回す。
         filled = current()
         ratio = shortage_ratio(target.target_chars, filled)

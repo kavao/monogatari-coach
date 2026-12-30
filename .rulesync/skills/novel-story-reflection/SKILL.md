@@ -28,15 +28,22 @@ journal / lock / 設計書 / `_meta.md` の原子更新は手編集しない。`
 
 書く前に `uv run python tools/novel_work_migrate.py novels/<作品> --advise edit` を見る。`_meta.md` に「執筆フェーズ・ステータス」の節が無ければ `uv run python tools/novel_meta_check.py ensure-section novels/<作品> phase-status` で足してから intended_meta を作る（手で節を書き足さない）。移行の勧めは本文の作業の側で一度だけ行い、ストーリー反映で重ねて勧めない。
 
+人物表に pair_section の任意節があれば、対象場面の各組について、本文で初めて確定した発現・自覚と現在行を比較する。一時的な態度から主型や向きを変更しない。発生章の出来事は既存の確定同期で一度だけ扱う。人物表の変更は3.3に従い、承認済みの範囲だけ該当行を置き換え、対称を導出し直し、人物検査を通す。履歴行を増やさない。未承認の変化は根拠・現行値・候補を全組まとめて一度だけ相談する。
+
+改稿後、章別の検討欄を使う作品では uv run python tools/novel_work_format.py novels/NNN_作品名 --json の chapter_review を確認する。変更場面の本文を設計・人物タグ・挿絵計画・ページ YAML と照合し、要更新の箇所を報告する。更新日時だけで整合を判定せず、画像を自動再生成しない。反復候補は章をまたいで自動判定し、説明がつくものや既回答は再確認しない。作者判断が残る場合だけ全章分を一度にまとめて聞く。
+
 ### 1. 定量情報の更新（_meta.md）
-- **文字数**: `python tools/novel_char_count.py` を実行し、最新の数値を `_meta.md` の「現在の章・項」節へ反映する。`### 章別文字数` 表がある作品だけ、`python tools/novel_meta_char_table.py render novels/<作品>` の出力を intended_meta の同節へ写す。表が無い作品には作らない。
+- **文字数**: `python tools/novel_char_count.py` を実行し、最新の数値を `_meta.md` の「現在の章・項」節へ反映する。`### 章別文字数` 表がある作品だけ、`python tools/novel_meta_char_table.py render novels/<作品>` の出力を intended_meta の同節へ写す。表が無い作品には作らない。写すときは合計行の下の原稿用紙換算の注記行（`- 原稿用紙換算（400字詰め簡易）: XX.X枚`）も一緒に写す（標準。省かない）。
 - **進捗率**: 全体の章立てに対する現在の到達度を更新する。
 
 ### 2. 定性情報の反映（_meta.md）
+
+回収計画がある場合は本文で実際に起きたことと残る未回収を追う。計画との差は作者に示し、進捗だけで企画書や回収先を上書きしない。
 - **直近の重要イベント**: 今回書いたシーンで「何が確定したか」「どんな感情が動いたか」を 1〜2 文で追記・更新する。
 - **次回のタスク**: プロット（`design_specification.md`）を参照し、次に書くべき内容を具体的にセットする。
 - **伏線・フラグ**: 新たに発生した伏線や、今回回収したフラグをメモする。
 - **出来事同期**: 手順3の判定結果を1行残す。長文の出来事リストは置かない。
+- **章末ステータスの台帳**（作品に `status_display.md` があるときだけ）: その章が終わった時点の値を「台帳」節に書く・直す。値は本文の章末ブロック（`TEXT`）か設計の「状態変化・関係変化」欄（`SYNOPSIS`）から取り、食い違えば台帳を直さず要確認として報告する。チャットモードの作品は `_chat/state/*.md` の現在値を写さず、その章のセッションの `[STATE UPDATE]` を章の終わりまでたどる。たどれない値は「未確認」（`workflow-specification.md`「章末ステータスの表示（CHAPTER_STATUS）」）。
 
 ### 3. 設計書との整合（design_specification.md）
 
@@ -72,13 +79,19 @@ novel_text(\d+)(?:_(\d+))?\.md
 
 見る差分は転換点だけではない。手順、回数、時間、禁止事項、建前、境界、誰が何をした、到達した／しなかった行為を含む。
 
-- 確定ブロックだけを現行本文へ合わせる。古い確定文言は残さない。
+- 確定ブロックだけを現行本文へ合わせる。`novel-planning`「台詞の指定」を参照する。出来事の確定と台詞の文言指定は別々に扱う。
+- 通常の発話は話者・相手、情報の授受・決定と筋に必要な意図を同期する。会話で省いた具体物・場所・期限が前後で伝わるかを確認し、設計では保持する。返事がないことから拒絶や内心を断定しない。既知の事実を人物の推測に置き換えない。意味が同じなら言い回しだけの変更は差分なし。通常と確認した古い引用は意味に直し、本文の発話を新たに転記しない。情報や決定が変わった場合は 3.3 を優先する。
+- 確定台詞の印と原文は執筆注の除去から外す。設計全文を置換するため、反映前後の全章で印の原文・出現数・順番を章ごとに保つ。本文の体裁直しを設計原文に逆反映しない。予定から確定へ移すときも同じ発話に付け、複製しない。執筆済みの範囲だけ本文の話者・相手・原文・順番を照合する。未執筆分は予定に残す。不一致を本文からの転記で解消しない。3.3 に従い未完了とし、明示の原文変更は先に設計改稿として扱う。
+- 本文で加わった演技は、別の演技に替えると後の出来事・決定・相手の理解・関係のどれかが変わる場合だけ、必要な因果を意味で残す。目をそらしたことで相手が嘘を見抜いたなら、そのきっかけと理解の変化を残す。二人のお辞儀が同時でも一方につられても結果と関係が変わらなければ、順番を設計に足さない。作者の指定は守る。
+- 既存の未分類の引用は残す。根拠なく文言を固定したり消したりしない。旧稿と本文が異なり判別できない場合は差分を示して作者に返す。
 - 予定ブロックは章完了前に削除しない。部分稿は書いた範囲だけ確定化する。
+- 予定の項を確定にするとき、項にあった理由の文（なぜそうするか・しないと何が起きるか）は、本文と食い違わなければ確定の項に残す。本文が理由を語らない書き方（動作と物で出す）でも消さない。本文の動作の描写で置き換えない。丸括弧の執筆注だけは下のとおり写さない。
 - 番号リストにラベルが無いときは、本文から言える項目を確定、未執筆を予定として扱う。
+- 確定ブロックへ書く文には、`novel-planning` B4 の口語化の7検査（執筆注検査は設計の章項だけに適用し、確定ブロックや提示文には括弧注を足さない）を通す。開き先は対象範囲の本文にある「誰が何をした」で、決まりや心理を概念でまとめ直さない。止まらない（3.3 の相談不要を崩さない）。本文からも開けない文は同期を進め、完了報告に要確認として返す。`character.md` / `world.md` へ章の要約を足さない。次手の監査の1行は出さない。章項の丸括弧（執筆注）は確定に写さない。執筆注・ただし書きの欠如を「しなかった」と足さない。`（裏: …）` の裏の注は、確定の項の括弧に元の文言のまま残す（明かす章で回収したかを照らし合わせるため）。中身を確定の文に起こさず、言い換えない。核の拒否・中断は本文にあれば確定してよい。
 
 #### 3.3 暗黙承認の範囲
 
-ユーザーが本文の新規執筆・追記・清書・改稿を指示した時点で、**解決できた対象章（項）の確定出来事**、同じ章の実文字数・状態、`_meta.md` の進捗・直近イベント・出来事同期1行は相談不要。追加の「設計書も直しますか」は挟まない。
+ユーザーが本文の新規執筆・追記・清書・改稿を指示した時点で、**解決できた対象章（項）の確定出来事**、同じ章の実文字数・状態、`_meta.md` の進捗・直近イベント・出来事同期1行は相談不要。追加の「設計書も直しますか」は挟まない。企画書で相談不要なのは、3.6に従い依頼範囲の本文で確定した出来事を既存のあらすじに反映する最小限の補正だけ。
 
 自動変更しない:
 
@@ -93,6 +106,7 @@ novel_text(\d+)(?:_(\d+))?\.md
 - 本文が作品の不変条件へ抵触する
 - 確定として書く内容が、対象範囲の本文から一意に言えない
 - ユーザーが言っていない大幅なプロット変更
+- 清書・仕上げ（出来事を変えない直し）の反映で、本文から確定出来事（人物の行動・読み・心境の変化）が消えている、または食い違う。確定出来事を本文に合わせて書き換えず `未完了` にする。評価ループの中（清書・仕上げが出来事を消したとき）は、清書が出来事を変えない作業なので、作者の承認を待たずに消えた文だけを確定出来事どおりに戻す（退避してから戻し、戻した文を完了報告に書く）。そのあと反映をやり直す。戻し方が一つに決まらないとき、またはループの外では、戻す案を返して作者の承認を待つ。戻すまで「仕上げ完了」「清書済」と報告しない。goal の外は `loop.md` を未完了・次の段=消した直しの段のままにする。goal の中は `loop.md` を作らず、当日の `triage.md` の当該章の節に同じ次の段を書く。戻して反映が通ったら、その回の直し（または仕上げ）は済んだものとし、次の段へ進める。同じ段をもう一度走らせない。次の段の語彙は `novel-review-loop`「作業記録と再開」で、対応は次のとおり。消したのが評価1のあとの改善 → `評価2`（自分で行う。手渡し待ちではない）。消したのが評価2のあとの改善 → `仕上げ3小段`。消したのが仕上げ3小段 → 反映はやり直済みなので完了（goal の外は `loop.md` を完了、goal の中は当該章の節を完了）
 
 #### 3.4 更新 / 差分なし / 未完了
 
@@ -103,14 +117,16 @@ novel_text(\d+)(?:_(\d+))?\.md
 
 #### 3.5 書込み手順（CLI 必須）
 
-手の Read → 判定 → 置換は禁止する。ロック無しの更新は未完了とする。本文は同期失敗でも戻さない。各コマンドは読込から全書込み完了まで OS 排他（`flock` / `msvcrt.locking`）を保持する。lock ファイルの存在だけでは並列コマンドを止めない。新規 lock は staging に書いて OS ロックを取ってから正式名へ公開する。POSIX は `link`、Windows は staging の `rename`（宛先が無いときだけ）。既存正式名があれば `LOCK_HELD` とし、既存を置換しない。削除は正式名が消えるまで排他を保持し、fd が同一ファイルと operation id を所有しているときだけ行う。削除 API が失敗したら正式名は残し `LOCK_HELD` とする（`.dead` へ rename しない）。`resume` は active だけを対象にし、三系統ハッシュを再照合してから current を写す。
+作者が既稿の章割りと設計をまとめて変更すると指定した場合だけ、`novel-chapter-arrange`「既稿の再構成」に従う。`novel_chapter_batch.py` が同一の OS 排他を使い、対象別の証跡を保管し、途中失敗時に全体を退避版へ戻す。以下の単章同期を重ねない。
+
+手の Read → 判定 → 置換は禁止する。ロック無しの更新は未完了とする。本文は同期失敗でも戻さない。3.3 の戻し（清書・仕上げで消えた確定出来事を、同期の前に本文へ戻すこと）は同期失敗の巻き戻しではない。各コマンドは読込から全書込み完了まで OS 排他（`flock` / `msvcrt.locking`）を保持する。lock ファイルの存在だけでは並列コマンドを止めない。新規 lock は staging に書いて OS ロックを取ってから正式名へ公開する。POSIX は `link`、Windows は staging の `rename`（宛先が無いときだけ）。既存正式名があれば `LOCK_HELD` とし、既存を置換しない。削除は正式名が消えるまで排他を保持し、fd が同一ファイルと operation id を所有しているときだけ行う。削除 API が失敗したら正式名は残し `LOCK_HELD` とする（`.dead` へ rename しない）。`resume` は active だけを対象にし、三系統ハッシュを再照合してから current を写す。
 
 **置き場（固定。新しく作らない）**:
 - current / journal / lock の置き場は CLI が決める（新しい作品は `_work/story_reflection/op.json`・`op.jsonl`・`op.lock`、作品直下に `_story_reflection_op.*` がある古い作品はそのまま作品直下）。手でパスを決めたり、ファイルを動かしたりしない。両方の置き場にあるときは `CONFLICT`、移行中は `MIGRATING` で止まる。止まったら作者に報告し、手で片付けない。コマンドの途中で置き場が変わった（実行中に移行が終わった）ときは `STALE_LOCATION` で止まり、ロックは残らない。同じコマンドをもう一度実行する。
-- `begin` に渡す材料（`evidence.json`）と、`apply-design` / `apply-meta` に渡す意図した全文（`intended_design.md`・`intended_meta.md`）は、`novels/<作品>/_work/story_reflection/staging/<YYYYMMDD_HHMM>_<対象>/`（例 `20261024_1830_ch05/`）に置く。`_story_work/`・`_reader/_sr_staging/`・`_reader/_work/` など、ほかの場所を作らない。staging は操作の材料で正本ではない。`done` のあとも消さずに残してよい（消すのは作者が求めたときだけ）。
+- `begin` に渡す材料（`evidence.json`）と、`apply-design` / `apply-meta` に渡す意図した全文（`intended_design.md`・`intended_meta.md`）は、`novels/<作品>/_work/story_reflection/staging/<YYYYMMDD_HHMM>_<対象>/`（例 `20261024_1830_ch05/`。時分は作る直前に時計で取った実時刻）に置く。`_story_work/`・`_reader/_sr_staging/`・`_reader/_work/` など、ほかの場所を作らない。staging は操作の材料で正本ではない。`done` のあとも消さずに残してよい（消すのは作者が求めたときだけ）。
 
 1. `inspect` で current / 最後の状態遷移 / lock を見る。孤児（`ORPHAN`）なら新規同期も自動完了もしない。ユーザーが明示したときだけ `resume`（active のみ）または `close-orphan`（active の孤児のみ）。`done` / `failed` は `resume` しない。
-2. 入力ハッシュと意図ハッシュを `hash` で取る。対象本文は項作業なら第N章の全項ファイルを含める。
+2. 意図した設計書とメタの全文はそれぞれ元の改行を保ち、混在がないか確認する。`evidence` で同じ章の全項を含む入力ハッシュと意図ハッシュをまとめて取得し、出力したファイルをそのまま `begin` に渡す。既存の材料は上書きせず、再開なら先に `inspect` で進行状況を確認する。
 3. `begin` で新規 `prepared(transition_seq=1)` だけを追加する。既存の `done` / `failed` は検証するだけで、状態遷移として再追記しない。`journal_seq` は継続する。active 中は `JOB_CONFLICT` / `未完了（同期中の operation あり）`。lock 取得不能は `未完了（同期ロック取得不能）`。lock を盗まない。
 4. **更新**なら意図した設計書全文を `--file` に渡し `apply-design`。対象範囲以外は読込文面のまま保持する。テーマ・将来章・制約は動かさない。
 5. **差分なし**（旧版根拠あり）なら設計書は置換せず、`intended_design_sha256` を入力と同じにして `apply-design`（変更なしで `verified`）する。
@@ -119,20 +135,32 @@ novel_text(\d+)(?:_(\d+))?\.md
 8. `done` / `failed` のあと lock が残ったら、チャットの「消して」だけでは消さない。`lock-inspect` で terminal 一致を確認してから `lock-release`。`lock_released` は正式名の削除成功後だけ journal へ追記する。削除失敗では成功イベントを残さない。active / 孤児は解除不可。
 
 ```bash
-python tools/story_reflection_op.py inspect novels/<作品>
-python tools/story_reflection_op.py resolve novels/<作品> --text novel_text18.md
-python tools/story_reflection_op.py hash novels/<作品>/design_specification.md
-python tools/story_reflection_op.py begin novels/<作品> --evidence novels/<作品>/_work/story_reflection/staging/<日時>_<対象>/evidence.json
-python tools/story_reflection_op.py apply-design novels/<作品> --file novels/<作品>/_work/story_reflection/staging/<日時>_<対象>/intended_design.md
-python tools/story_reflection_op.py apply-meta novels/<作品> --file novels/<作品>/_work/story_reflection/staging/<日時>_<対象>/intended_meta.md
-python tools/story_reflection_op.py fail novels/<作品> --reason STALE_EVIDENCE
-python tools/story_reflection_op.py lock-inspect novels/<作品>
-python tools/story_reflection_op.py lock-release novels/<作品>
+uv run python tools/story_reflection_op.py inspect novels/<作品>
+uv run python tools/story_reflection_op.py resolve novels/<作品> --text novel_text18.md
+uv run python tools/story_reflection_op.py evidence novels/<作品> --text novel_text18.md --intended-design novels/<作品>/_work/story_reflection/staging/<日時>_<対象>/intended_design.md --intended-meta novels/<作品>/_work/story_reflection/staging/<日時>_<対象>/intended_meta.md --out novels/<作品>/_work/story_reflection/staging/<日時>_<対象>/evidence.json
+uv run python tools/story_reflection_op.py begin novels/<作品> --evidence novels/<作品>/_work/story_reflection/staging/<日時>_<対象>/evidence.json
+uv run python tools/story_reflection_op.py apply-design novels/<作品> --file novels/<作品>/_work/story_reflection/staging/<日時>_<対象>/intended_design.md
+uv run python tools/story_reflection_op.py apply-meta novels/<作品> --file novels/<作品>/_work/story_reflection/staging/<日時>_<対象>/intended_meta.md
+uv run python tools/story_reflection_op.py fail novels/<作品> --reason STALE_EVIDENCE
+uv run python tools/story_reflection_op.py lock-inspect novels/<作品>
+uv run python tools/story_reflection_op.py lock-release novels/<作品>
 ```
 
 CLI の終了コード 0 以外は未完了。`確認済み` だけでは完了にしない。
 
-実文字数・状態は、`_meta.md` に「章別文字数」表があるときそれを在庫の正本とし、`novel_meta_char_table.py render` で該当章と合計を更新する。状態列は引き継ぎ、反映する章だけ次の基準で決める。`初稿`は清書（`novel-refinement-output`）を一度も当てていない章、`清書済`はその章の最後の本文変更が清書である章、`清書中`は清書のあとに加筆・手直しをした章（もう一度の清書が要る）。`render` は既存の状態を引き継ぐだけで、`清書済` へは自動で変えない。設計書に「執筆スケジュール」等の表があるときは副本として同じ計測で更新してよい（空欄のままにしない）。章分割ファイルを足したときは章立て・スケジュールへ反映する。機械的なズレ検出には `python tools/novel_meta_char_table.py check novels/<作品>` と `python tools/novel_project_check.py <作品> --check-story-sync` を補助に使える。意味一致の正本にはしない。
+実文字数・状態は、`_meta.md` に「章別文字数」表があるときそれを在庫の正本とし、`novel_meta_char_table.py render` で該当章と合計を更新する。状態列は引き継ぎ、反映する章だけ次の基準で決める。`初稿`は清書（`novel-refinement-output`）を一度も当てていない章、`清書済`はその章の最後の本文変更が清書である章、`清書中`は清書のあとに加筆・手直しをした章（もう一度清書するかは作者が決める。完了報告で一度知らせるだけにし、清書を次手に勧めない・自動で始めない。「深めて」のあとで「仕上げて」を待つ章は除く。そちらは `novel-review-loop` の案内どおり「仕上げて」を次手にする）。全体の会話の見直し（`novel-refinement-output`）で手を入れた章は、状態を変えない。`render` は既存の状態を引き継ぐだけで、`清書済` へは自動で変えない。設計書に「執筆スケジュール」等の表があるときは副本として同じ計測で更新してよい（空欄のままにしない）。章分割ファイルを足したときは章立て・スケジュールへ反映する。機械的なズレ検出には `python tools/novel_meta_char_table.py check novels/<作品>` と `python tools/novel_project_check.py <作品> --check-story-sync` を補助に使える。意味一致の正本にはしない。
+
+#### 3.6 細かな補正チェック（反映漏れの見合わせ）
+
+`novel-chapter-arrange` の既稿の一括再構成では、以下の照合を保存前の候補に対して行う。企画書など一括対象外の正本に補正が必要なら、あらすじの小さな補正でも一括反映前に止め、必要な変更を示す。この手順で別途書き込まない。保存と復旧は同スキルに従う。
+
+通常の本文変更では、3.5 の材料を作る前に、3.4の直前の退避版または `publish` 採用前の本文と保存稿を比べ、足した・変えた・消えた出来事を章ごとに拾う。初稿は保存した本文全体を見る。既稿の旧版が見つからない場合は3.4に従う。章項からだけ探すと冒頭や末尾の新しい場面が漏れる。清書で確定出来事が消えた場合は3.3を優先する。
+
+- **設計書**　`design_specification.md` の当該章の項と出来事の順に照らす。章項の外に足した場面（日常・移動・休息など）は、後の出来事や読者の受け取りに関わり、対応する項がなければ、解決した対象の確定ブロックに出来事順で1項足す。単なる場面のつなぎは独立した項にしない。執筆スケジュールや字数だけの更新では足りない。複数章に及ぶ設定・用語・関係の変更は影響する全章を確認し、承認範囲内で3.1の対象ごとに同期する。
+- **企画書**　`proposal.md` の「あらすじ」は章の出来事や流れが変わったとき、3.3の範囲で必要な文だけ補う。「作品の3つの魅力」を変更する必要があれば、必ず文案を1つ示して作者に確認する。本文の依頼だけで書き換えず、承認までは企画書の該当箇所を保留し、反映全体を未完了とする。既に伝わる内容を重ねず、設計用の番号や裏の注を写さない。複数章で共通する変化は一文にまとめてよい。
+- **進捗**　`_meta.md` の「直近の重要イベント」を手順2で1行（1〜2文）に更新する。既存の章項に沿った加筆・清書で事実が同じなら、設計書は3.4の根拠付き差分なし、企画書は変更不要。誤字・表記・句読点だけならこの3か所の内容は変更不要。通常の保存・同期証跡は省かない。
+
+設計書とメタの補正は3.5に含める。企画書は同CLIの対象外。変更する文の原文を保存前に控え、別途保存して再読し、報告で変更前と変更後を各1行で示す。**完了報告の直前に一度**、最終保存した本文と3か所の正本を読み合わせる。`done` だけで判断せず、反映漏れは該当手順で補い、再読してから報告する。書込失敗や必要な資料の欠落、範囲外の変更が残れば、本文の保存状況と未反映箇所を区別して `未完了` とする。あらすじでも作者の判断が必要なら具体案を1つ添えて確認する。
 
 ### 4. 査証ログへの記録
 - 対象作品の `config.md` に `AUDIT_LOG | OFF` があるときは追記しない。行なしまたは ON のときだけ、文字数と同期内容を `_workingspace/log/YYYYMM.md` に追記する（スキル **`workspace-audit-log`**）。`--novel novels/<作品>` を付ける。
@@ -157,6 +185,7 @@ CLI の終了コード 0 以外は未完了。`確認済み` だけでは完了�
 3. 対象章または項を手順3.1で解決し、確定出来事を突き合わせ済みである。結果は `更新` または旧版根拠付きの `差分なし`。解決不能・旧版根拠なし・lock / journal / ハッシュ不一致・孤児は **未完了で停止**し、完了報告しない。
 4. `_meta.md` に出来事同期1行がある。チャット末尾の一行は副本である。
 5. 次回タスクが明文化されている。
+6. 本文変更時は3.6の細かな補正チェックで必要な反映がすべて確認できた。
 
 完了報告例（章ごとに1行。出来事本文は複製しない）:
 

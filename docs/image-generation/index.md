@@ -10,6 +10,7 @@ Image Provider は、Forge WebUI / NovelAI / Grok / OpenAI / OpenRouter など�
 - 既存画像のImage2Imageリライト: [image-provider-edit.md](image-provider-edit.md)
 - 漫画ページ一括生成: [`/tools/image_provider_novel_manga_batch.py`](../../tools/image_provider_novel_manga_batch.py)
 - キャラタグ一括生成: [`/tools/image_provider_novel_tag_batch.py`](../../tools/image_provider_novel_tag_batch.py)
+- 本編起草前の人物プレビュー（タグと任意の立ち絵）: [character-preview.md](../workflow/character-preview.md)
 - 設定: [`/config/image_generation.json`](../../config/image_generation.json)
 - 環境変数テンプレート: [`/.env.example`](../../.env.example)
 - 詳細スキル: [`image-provider`（旧 `forge-txt2img`）](../../.rulesync/skills/forge-txt2img/SKILL.md)
@@ -29,9 +30,9 @@ Image Provider は、Forge WebUI / NovelAI / Grok / OpenAI / OpenRouter など�
 | provider | モデル | 主な用途 |
 |----------|--------|---------|
 | `forge` | UI で読み込んだ Checkpoint（SDXL / Flux） | ローカルコマ生成 |
-| `novelai` | 描画時は NovelAI 5（既定 `nai-diffusion-5-full` / alias `v5`・`novelai5`）。Curated は `v5-curated`。Vibe は `v4-5-full` | コマ生成（クラウド） |
+| `novelai` | 描画時は NovelAI 5（既定 `nai-diffusion-5-full` / alias `v5`・`novelai5`）。Curated は `v5-curated`。Vibe は `v4-5-full` | コマ生成（クラウド）・挿絵・表紙 |
 | `grok` | `grok-imagine-image-2.0` | キャラタグ一括・単体画像・背景資料生成（background-concepts） |
-| `grok_pro` | `grok-imagine-image-2.0` | 漫画ページ生成（step1-pages / step2-pages）・表紙/挿絵。1.0 は `--model standard`、quality slug は `--model quality` |
+| `grok_pro` | `grok-imagine-image-2.0` | 漫画ページ生成（step1-pages / step2-pages）。挿絵は明示したときだけ。1.0 は `--model standard`、quality slug は `--model quality` |
 | `openai` | `gpt-image-2`（旧 `gpt-image-1.5` も明示指定可） | ページ生成の代替 |
 | `openrouter` | `google/gemini-2.5-flash-image` など | OpenRouter 経由の画像生成 |
 
@@ -48,7 +49,7 @@ xAI の画像生成は `resolution: 1k / 2k` と `aspect_ratio` を受け付け�
 `--provider` を省略したとき、バッチツールは `.env` の下記変数を参照します。
 
 ```dotenv
-MONOCRI_ENV_VERSION=2026-05-16
+MONOCRI_ENV_VERSION=2026-12-27
 
 NOVELAI_ACCESS_TOKEN=
 XAI_API_KEY=
@@ -70,9 +71,9 @@ MONOCRI_MANGA_STEP2_PROVIDER_DEFAULT=grok_pro
 # 漫画背景概念生成 (--source background-concepts)
 MONOCRI_MANGA_BACKGROUND_PROVIDER_DEFAULT=grok
 
-# 挿絵・表紙生成 (image_provider_novel_illustration_batch.py)
-MONOCRI_ILLUSTRATION_PROVIDER_DEFAULT=grok_pro
-MONOCRI_ILLUSTRATION_MODEL_DEFAULT=
+# 挿絵・表紙生成 (image_provider_novel_illustration_batch.py)  ← 既定: NovelAI 5
+MONOCRI_ILLUSTRATION_PROVIDER_DEFAULT=novelai
+MONOCRI_ILLUSTRATION_MODEL_DEFAULT=v5
 MONOCRI_ILLUSTRATION_ASPECT_RATIO_DEFAULT=book_cover
 MONOCRI_ILLUSTRATION_RESOLUTION_DEFAULT=2k
 
@@ -95,7 +96,7 @@ MONOCRI_MANGA_COLOR_MODE_DEFAULT=monochrome
 
 **漫画ページの色モード**: 優先順位は CLI `--color-mode` > ページYAMLの `color_palette.mode` > `.env` の `MONOCRI_MANGA_COLOR_MODE_DEFAULT` > スキーマ既定 `monochrome`。`--color-mode` はその実行だけの上書きで、YAML を自動変更しません。`novel_prompt_ir_validate.py` は `color_palette.mode` と `manga.visual_tags` / `render_instruction` の矛盾を WARNING として出しますが、センターカラーや扉絵だけカラーなどの例外を想定し、通常運用では自動修正・通常エラー化しません。
 
-**挿絵バッチの既定値**: `image_provider_novel_illustration_batch.py` は CLI 未指定時に `MONOCRI_ILLUSTRATION_PROVIDER_DEFAULT`、`MONOCRI_ILLUSTRATION_MODEL_DEFAULT`、`MONOCRI_ILLUSTRATION_ASPECT_RATIO_DEFAULT`、`MONOCRI_ILLUSTRATION_RESOLUTION_DEFAULT` を参照します。既定は表紙・章扉を想定して `grok_pro`、`book_cover`（2:3）、`2k` です。モデル名は空なら provider の `default_model` を使います。
+**挿絵バッチの既定値**: `image_provider_novel_illustration_batch.py` は CLI 未指定時に `MONOCRI_ILLUSTRATION_PROVIDER_DEFAULT`、`MONOCRI_ILLUSTRATION_MODEL_DEFAULT`、`MONOCRI_ILLUSTRATION_ASPECT_RATIO_DEFAULT`、`MONOCRI_ILLUSTRATION_RESOLUTION_DEFAULT` を参照します。既定は NovelAI 5（`novelai` / `v5`）、`book_cover`（2:3）です。`2k` は Grok 向けで、NovelAI では使いません。モデル名は空なら provider の `default_model`（NovelAI 5）を使います。
 
 **不足確認**: `.env.example` の更新後は `python tools/env_check.py` を実行します。`MONOCRI_ENV_VERSION` の不一致、新しいキーの不足、選択中 provider に必要な API キー不足をまとめて表示します。
 
@@ -118,11 +119,79 @@ NovelAI 公式ドキュメントでは、User Settings の Account 画面にあ�
 NOVELAI_ACCESS_TOKEN=取得したPersistent API Token
 ```
 
+### NovelAI V5 精密参照
+
+「制服姿の立ち絵を1枚。standard を絵柄に使って、消費量も確認して」と依頼できます。Monogatari Coach は送信条件を提示し、承認後に生成します。
+
+**本番対応は V5 Full の通常生成、絵柄画像1枚、強度1.0です。** Curated、他の強度、人物・衣装・人物と絵柄の複合参照、複数参照はプレビューまでです。ポーションと同時に使えません。精密参照を指定した場合は既定のポーションを読み込みません。
+
+共通の絵柄画像は `_how_to/image_refs/novelai/precise/style/standard.png` に置きます。配置だけで自動適用されることはありません。単発はリポジトリ直下を基準に、例えば次の内容を `params.json` に保存します。
+
+```json
+{
+  "provider": "novelai",
+  "model": "v5-full",
+  "prompt": "a sunlit herb garden, watercolor sky",
+  "output_dir": "outputs/novelai",
+  "count": 1,
+  "precise_references": [
+    {"path": "_how_to/image_refs/novelai/precise/style/standard.png", "type": "style", "strength": 1.0}
+  ]
+}
+```
+
+人物タグ、挿絵・表紙、漫画の場合は作品の `_meta.yaml` の既存の `novelai` に次の設定を加えます。既に `precise_reference_sets` がある場合は `standard_style` だけを追加します。画像パスの基準は作品フォルダです。
+
+```yaml
+novelai:
+  precise_reference_sets:
+    standard_style:
+      - path: ../../_how_to/image_refs/novelai/precise/style/standard.png
+        type: style
+        strength: 1.0
+```
+
+次の例はプレビューと承認後の生成を分けています。人物タグの例では、作品名と人物IDを実際のものに置き換えてください。
+
+```powershell
+# 単発の設定と見積もりを無通信で確認します
+uv run python tools/image_provider_generate.py --params params.json --measure-anlas --dry-run
+
+# 人物タグから紹介立ち絵を1件に絞る場合のプレビューです
+uv run python tools/image_provider_novel_tag_batch.py "novels/051_作品名" --provider novelai --only-char hero --variant-id 100_intro --novelai-precise-reference-id standard_style --measure-anlas --dry-run
+```
+
+`sendable` が `true` であること、参照画像、プロンプト、解像度、保存先、費用を確認してください。単発の例で承認した場合は、そのプレビューの `plan_sha256` を下のプレースホルダーに入れて実行します。
+
+```powershell
+# 承認した単発の1枚を生成し、残高差を表示します
+uv run python tools/image_provider_generate.py --params params.json --measure-anlas --approve-sha256 "<単発のplan_sha256>"
+```
+
+人物タグ用コマンドでも同様に、承認したコマンドの `--dry-run` を `--approve-sha256 "<そのplan_sha256>"` に置き換えます。挿絵と漫画で複数ページを選ぶときは `--min-page` と `--max-page` で範囲を指定します。画像・プロンプト・保存先などの変更時は再確認が必要です。出力先にPNGと設定JSONが保存されます。
+
+#### 複数の画像を計画する
+
+1回の生成計画は合計10枚までとし、全ページの一括生成は対象外です。
+
+人物は `--only-char hero friend`、衣装は `--variant-id 001_normal 002_garden` のように複数選べます。同じプロンプトから候補を増やすには、単発の JSON で `count`、人物タグ・挿絵・漫画では `--count` を指定します。候補ごとに seed が1ずつ増えます。
+
+```powershell
+# 2人の紹介立ち絵を各2枚、合計4枚で参照加算は20 Anlasです
+uv run python tools/image_provider_novel_tag_batch.py "novels/051_作品名" --provider novelai --only-char hero friend --variant-id 100_intro --count 2 --novelai-precise-reference-id standard_style --dry-run
+```
+
+承認には一覧の先頭にある計画全体の `plan_sha256` を使います。[NovelAI の生成ガイドライン](https://image.novelai.net/docs/doc.json) に沿い、対話端末ではコマンド実行で1枚目を開始し、次の画像は Enter で開始、q で中断します。非対話実行や中断後は、同じ承認済みコマンドに `--item 2` のように未試行の番号を付け、その1枚だけを生成します。条件や順序を変えた場合は計画を再確認します。
+
+- 絵柄参照の追加分は1枚5 Anlasです。832×1216、24ステップでの実測例は合計5 Anlasでした。基本料は利用条件で変わります。`--measure-anlas` は任意です。生成前の照会に失敗すると送信を止め、生成後の照会に失敗すると差額を未確認として扱います。同時に別の生成を行うと残高差に含まれます。
+- 寸法とステップを省略した場合は832×1216、24ステップです。各入口の縦横比指定は優先されます。seed を省略すると同じ条件から同じ値を決めます。別の1枚を作るときは単発の `seed` または一括の `--seed` を変えてプレビューし直します。
+- 同一承認での再送信を防ぐため、送信直前に保存先の `.precise/` に試行記録を作ります。通信失敗時は課金の有無を確認してから次の生成を判断してください。
+
 ### NovelAI Vibe Transfer
 
 `tools/image_provider_generate.py` の NovelAI provider は、Vibe Transfer / ポーション用に `reference_image_paths` または `reference_image_multiple` を受け付けます。
 
-Vibe Transfer は NovelAI V5 では未提供です。参照画像があるジョブは、`model` を省略すると自動で `nai-diffusion-4-5-full` になります。V5 を明示したまま参照を付けるとエラーになります。
+このツールの Vibe Transfer 経路では、`model` を省略すると自動で `nai-diffusion-4-5-full` になります。V5 を明示して Vibe 用の画像を付けるとエラーになります。
 
 キャラタグ一括や通常のコマ生成の標準は **参照なしの `nai-diffusion-5-full`** です。作品 `_meta.yaml` の `portion_default` は `none` にします。フラット画風の Vibe が要るときだけ `--novelai-portion-id cross_flat` を付けます（そのジョブは V4.5 になります）。
 
@@ -383,13 +452,13 @@ python tools/image_provider_novel_tag_batch.py novels/<作品> \
 | キャラ | `tag/characters/<id>.yaml` の `tag_batch`（任意） |
 | CLI | `--prepend-tags` / `--append-tags` / `--omit-tags` / `--replace-tag OLD=NEW`（その実行のみ） |
 
-マスクは YAML IR を変えず、生成直前のプロンプトにだけ効きます。negative も同様に `prepend_negative_tags` / `append_negative_tags`（YAML・CLI・`_meta.yaml`）。詳細は [tools/index.md](../tools/index.md) の `image_provider_novel_tag_batch.py` 節。
+マスクは YAML IR を変えず、生成直前のプロンプトにだけ効きます。negative には `prepend_negative_tags` / `append_negative_tags` で追加できます。作品の `character_tag_batch.omit_negative_tags` または `--omit-negative-tags` で指定した語は、追加分も含め合成後に除外します。NovelAI の UC プリセットは除外対象外です。詳細は [ツール一覧](../tools/index.md) のキャラ一括生成の節を参照してください。
 
-**漫画コマ（step1-panels）のマスク**: 同じ `omit_tags` / `replace_tags` を `image_provider_novel_manga_batch.py` でも使えます。`_meta.yaml` の `manga_tag_batch` が優先で、無ければ `character_tag_batch` を下敷きにします。CLI は `--omit-tags` / `--replace-tag`（step1-panels のみ）。
+**漫画コマ（step1-panels）のマスク**: `image_provider_novel_manga_batch.py` で指定できます。作品の `character_tag_batch` と `manga_tag_batch` の除外指定は合算します。`omit_negative_tags` と `--omit-negative-tags` は YAML 入力のコマ生成に適用し、コマが追加した negative からも除外します。コマ固有の `panels[].omit_negative_tags` はコマ追加前に適用します。
 
-**挿絵・表紙のマスク**: `image_provider_novel_illustration_batch.py` でも同じ規則を使えます。`_meta.yaml` の `illustration_tag_batch` が優先で、無ければ `character_tag_batch` を下敷きにします。CLI は `--omit-tags` / `--replace-tag`。
+**挿絵・表紙のマスク**: `image_provider_novel_illustration_batch.py` では `character_tag_batch` と `illustration_tag_batch` の除外指定を合算します。`omit_negative_tags` と `--omit-negative-tags` を使うと、合成後の negative から指定語を除外できます。
 
-dry-run の出力で `provider: grok_pro` / `jobs: 4` / `prepend_tags: ...` / `replace_tags: ...` / `omit_tags: ...` などを確認し、ユーザーの「OK」「進めて」などの承認後に `--dry-run` を外して本番実行します。
+dry-run の出力で `omit_negative_tags` の設定値と各ジョブの `negative omitted`（実際に除外した語）を確認し、ユーザーの承認後に `--dry-run` を外して本番実行します。照合は大小文字と半角空白／アンダースコアを同一視した完全一致です。
 
 ---
 

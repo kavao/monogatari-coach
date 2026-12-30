@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import math
 import re
 from pathlib import Path
 from typing import Literal, cast
@@ -10,13 +9,16 @@ from typing import Literal, cast
 from pydantic import Field
 
 from metron.analyze import analyze_marked_text
-from metron.classify import load_model_calibration, CalibrationNotReady, classify_metrics
+from metron.classify import (
+    TRUNCATION_REASONS, load_model_calibration, CalibrationNotReady, classify_metrics,
+)
 from metron.contract import load_beat_plan
+from fixed_dialogue import fixed_dialogue_mismatches
 from metron.contract import load_scene_contract
 from metron.contract_fix import CONTRACT_FIX_TOKEN, ContractFixSpec
 from metron.length import (
     LENGTH_TOKEN, LengthConfigError, LengthSpec, assembled_chars, band_state,
-    FINISH_SLACK, canon_review_digest, finish_bounds, measured_chars, resolve_bounds,
+    canon_review_digest, finish_bounds, measured_chars, resolve_bounds,
 )
 from metron import length as length_rules
 from metron.repetition import count_phrase, repeat_report
@@ -80,6 +82,11 @@ class BridgeRepair(StepModel):
     stop_reason: Literal["floor_met", "author_stop"] | None = None
     # 規定量調整で、CANON 検査の合格を著者確認の代わりにする（ユーザーが開始時に明示したときだけ）。
     check_replaces_author: bool = False
+    # 終端の結果を書き出し・受け取り・検査まで済ませた印（_terminal_fingerprint）。
+    # export_tracking はこの印を付ける版で始めた修復だけ True。古い run は False のまま読み込まれ、
+    # 再開の判定では report.json の版との照合だけで済みとする（既存の記録は書き換えない）。
+    export_tracking: bool = False
+    terminal_export: str | None = None
 
 
 def read_state(path: Path) -> BridgeRepair:
@@ -115,11 +122,18 @@ def required_repair_reasons(metrics, plan, calibration, clean_text, spans) -> li
     if any(clean_text[left.end:right.start].strip()
            for left, right in zip(spans.spans, spans.spans[1:])):
         reasons.append("unmapped")
-    classified = classify_metrics(metrics, plan, calibration, spans=spans)
-    if any(item.failure == Failure.GENERATION_TRUNCATED for item in classified.findings):
+    if not reasons and fixed_dialogue_mismatches(plan, clean_text, spans):
+        reasons.append("FixedDialogueMismatch")
+    # 打ち切りは finish_reason だけで決まる。校正の有無によらず必須にする。
+    if metrics.metrics.finish_reason in TRUNCATION_REASONS:
         reasons.append("GenerationTruncated")
-    if any(item.failure == Failure.BEAT_MISSING for item in classified.findings):
-        reasons.append("BeatMissing")
+    if calibration is not None:
+        classified = classify_metrics(metrics, plan, calibration, spans=spans)
+        if ("GenerationTruncated" not in reasons
+                and any(item.failure == Failure.GENERATION_TRUNCATED for item in classified.findings)):
+            reasons.append("GenerationTruncated")
+        if any(item.failure == Failure.BEAT_MISSING for item in classified.findings):
+            reasons.append("BeatMissing")
     return reasons
 
 
@@ -307,7 +321,11 @@ def repair_begin(work_root: Path, *, scene_id: str, run_id: str,
         # 打切りなど開始できない必須異常は、契約修正でも先に止める。欠落 Beat は、
         # 書き直す Beat に含まれるときだけ契約修正の中で扱える。
         fix_ids = normalize_beat_ids(plan, raw_ids)
-        blocking = [item for item in required if item != "BeatMissing"]
+        blocking = [item for item in required if item not in {"BeatMissing", "FixedDialogueMismatch"}]
+        if "FixedDialogueMismatch" in required:
+            outside = set(fixed_dialogue_mismatches(plan, analyzed.clean_text, analyzed.spans)) - set(fix_ids)
+            if outside:
+                blocking.append("FixedDialogueMismatch: " + ", ".join(sorted(outside)))
         if "BeatMissing" in required:
             classified = classify_metrics(analyzed.metrics, plan, calibration, spans=analyzed.spans)
             outside = sorted({item.beat_id for item in classified.findings
@@ -324,6 +342,8 @@ def repair_begin(work_root: Path, *, scene_id: str, run_id: str,
                                    calibration_path=calibration_path,
                                    beat_ids=normalize_beat_ids(plan, raw_ids),
                                    instruction=instruction or "")
+    if "FixedDialogueMismatch" in required:
+        raise BridgeError("JOB_CONFLICT", "確定台詞の原文と順番を直すか、該当 Beat を contract_fix で指定してください")
     if intent == "length":
         return _begin_length(root, dest, request, model=model, authorization=authorization,
                              plan=plan, analyzed=analyzed, required=required, source=source,
@@ -331,10 +351,11 @@ def repair_begin(work_root: Path, *, scene_id: str, run_id: str,
                              calibration_path=calibration_path, floor_met=floor_met,
                              length_target=length_target,
                              check_replaces_author=check_replaces_author)
-    if intent == "auto" and floor_met and not required:
+    auto_findings = classify_metrics(analyzed.metrics, plan, calibration, spans=analyzed.spans)
+    if intent == "auto" and not required and not any(item.auto_repair for item in auto_findings.findings):
         raise BridgeError(
             "REPAIR_NOT_NEEDED",
-            "scene floor is met and no required repairs remain",
+            "no required or automatic repairs remain",
             exit_code=1,
         )
     # D21・6-7: 自動修復の不足率は、当面は計測して報告するだけで止めない。
@@ -366,16 +387,20 @@ def repair_begin(work_root: Path, *, scene_id: str, run_id: str,
     full_context = ("共通執筆文脈（未知状態を補完しない）:\n" +
                     context.model_dump_json(by_alias=True, indent=2) +
                     "\n場面契約:\n" + contract + "\n開始時の前後本文:\n" + marked)
+    if intent == "explicit_deepen":
+        full_context += DEEPEN_GUIDANCE + _expression_mix_note(root, repo_root)
     try:
         session = begin_repair(analyzed.metrics, plan, calibration,
             clean_text=analyzed.clean_text, spans=analyzed.spans,
             model=model, context=full_context, seam_enabled=False,
             force_deepen_ids=force_deepen_ids, force_ending_rush=force_ending,
+            scene_floor_deepen=intent == "explicit_deepen",
             restrict_beat_ids=restrict_ids,
-            allowed_repeats=_allowed_repeats(root, scene_id))
+            dialogue_cap=True, allowed_repeats=_allowed_repeats(root, scene_id))
     except ValueError as error:
         raise BridgeError("MODEL_UNCALIBRATED", str(error)) from error
-    state = BridgeRepair(session=session, request_hash=raw_sha256(dest / "request.yaml"),
+    state = BridgeRepair(session=session, export_tracking=True,
+                         request_hash=raw_sha256(dest / "request.yaml"),
         input_hashes=_hashes(root, request), calibration_hash=raw_sha256(calibration_path),
         authorization=authorization, source_path=source.relative_to(root).as_posix(),
         source_hash=raw_sha256(source), source_marked=marked, prefix=prefix, suffix=suffix,
@@ -409,12 +434,20 @@ def _begin_length(root, dest, request, *, model, authorization, plan, analyzed, 
             and not required):
         raise BridgeError("REPAIR_NOT_NEEDED", "already within the length band and the floor",
                           exit_code=1)
-    # D21・6-8: 余地込みの増量目標に対して大きく足りない稿は、Deepen ではなく設計追加へ回す。
-    # 欠落 Beat があるときは、まず欠落を埋めるのが先なので止めずに記録だけ残す。
-    density_notes = _measure_shortage(
+    # 不足率は記録だけ残す（D21 の上限で止めるのはやめた。計画 §10.1）。
+    current_chars = measured_chars(target, plan, texts)
+    # 記録だけ残す。古い D21 の案内（不足 10% 以上は設計追加へ）は、始められる稿では矛盾するので
+    # notes に載せず、開始の判定は _deepen_start の文だけを載せる（P4 の試行で見つけた）。
+    _measure_shortage(
         root, request, intent="length", target=target.target_chars,
-        chars=measured_chars(target, plan, texts), stop="BeatMissing" not in required,
+        chars=current_chars, stop=False,
         scope=f"beat {target.beat_id}" if target.scope == "beat" else "scene")
+    target, density_notes = _deepen_start(target, plan, current_chars,
+                                          blocked="BeatMissing" not in required)
+    try:
+        bounds = resolve_bounds(target, plan)
+    except LengthConfigError as error:
+        raise BridgeError("LENGTH_CONFIG", str(error)) from error
     events = canon_review.scene_events(root, request)
     precheck_note = canon_review.require_precheck(dest, source=source, events=events,
                                                   accept_check=check_replaces_author)
@@ -426,16 +459,18 @@ def _begin_length(root, dest, request, *, model, authorization, plan, analyzed, 
     full_context = ("共通執筆文脈（未知状態を補完しない）:\n" +
                     context.model_dump_json(by_alias=True, indent=2) +
                     "\n場面契約:\n" + contract + "\n調整前の本文（既出事実の基準）:\n" + marked)
+    full_context += DEEPEN_GUIDANCE + _expression_mix_note(root, calibration_path.parent.parent)
     try:
         session = begin_repair(analyzed.metrics, plan, calibration,
             clean_text=analyzed.clean_text, spans=analyzed.spans, model=model,
             context=full_context, seam_enabled=False,
             length=LengthSpec(target=target, known_facts=canon_review.known_facts_text(events),
-                              episodes=episodes),
-            allowed_repeats=_allowed_repeats(root, request.scene_id))
+                              episodes=episodes, recap_after_fill=True, fill_intent_only=True),
+            dialogue_cap=True, allowed_repeats=_allowed_repeats(root, request.scene_id))
     except (LengthConfigError, ValueError) as error:
         raise BridgeError("MODEL_UNCALIBRATED", str(error)) from error
-    state = BridgeRepair(session=session, request_hash=raw_sha256(dest / "request.yaml"),
+    state = BridgeRepair(session=session, export_tracking=True,
+                         request_hash=raw_sha256(dest / "request.yaml"),
         input_hashes=_hashes(root, request), calibration_hash=raw_sha256(calibration_path),
         authorization=authorization, source_path=source.relative_to(root).as_posix(),
         source_hash=raw_sha256(source), source_marked=marked, prefix=prefix, suffix=suffix,
@@ -466,6 +501,17 @@ def _episode_of(state, job):
     return next((item for item in state.session.length.episodes if item.id == job.episode_id), None)
 
 
+def _writer_slips(root: Path, state, job, original: str, candidate: str) -> list[str]:
+    """書き手の稿の崩れの補助の印（計画 §16.6）。元の稿にすでにある印は出さない。判定には使わない。"""
+    from metron.writer_slips import is_third_person, new_slips
+
+    beat = next((item for item in state.session.beat_plan.beats if item.id == job.beat_id), None)
+    config = root / "config.md"
+    third = is_third_person(config.read_text(encoding="utf-8")) if config.is_file() else False
+    body = re.sub(r"<!--/?beat:[^>]*-->", "", candidate)
+    return new_slips(original, body, intent=beat.intent if beat else "", third_person=third)
+
+
 def _candidate_beat_text(state, job, text):
     """収束の候補は子エピソードの範囲の置き換えなので、Beat 全体に戻して比べる。"""
     episode = _episode_of(state, job)
@@ -493,10 +539,11 @@ def _begin_contract_fix(root, dest, request, *, model, authorization, plan, anal
             clean_text=analyzed.clean_text, spans=analyzed.spans, model=model,
             context=full_context, seam_enabled=False,
             contract_fix=ContractFixSpec(beat_ids=beat_ids, instruction=instruction),
-            allowed_repeats=_allowed_repeats(root, request.scene_id))
+            dialogue_cap=True, allowed_repeats=_allowed_repeats(root, request.scene_id))
     except ValueError as error:
         raise BridgeError("MODEL_UNCALIBRATED", str(error)) from error
-    state = BridgeRepair(session=session, request_hash=raw_sha256(dest / "request.yaml"),
+    state = BridgeRepair(session=session, export_tracking=True,
+                         request_hash=raw_sha256(dest / "request.yaml"),
         input_hashes=_hashes(root, request), calibration_hash=raw_sha256(calibration_path),
         authorization=authorization, source_path=source.relative_to(root).as_posix(),
         source_hash=raw_sha256(source), source_marked=marked, prefix=prefix, suffix=suffix,
@@ -504,6 +551,90 @@ def _begin_contract_fix(root, dest, request, *, model, authorization, plan, anal
     _save(dest, state)
     _journal(dest, request, JournalAction.REPAIR_BEGIN, note="contract_fix")
     return 0, f"contract fix begun: {dest}; beats {', '.join(beat_ids)}; use repair-next"
+
+
+# 全体の深化（明示の Deepen と規定量調整）の文脈に足す注意。機械では見ない棄却条件を書き手に伝える
+# （計画 §11.2・§11.7.1）。修復を始めるときの文脈に入れるので、作業途中の修復のジョブは変わらない。
+DEEPEN_GUIDANCE = (
+    "\n全体の深化の注意:\n"
+    "- 欠如の実況（「〜しなかった」「〜せずに」で、起きなかったことを書いて字数を埋める文）を足さない。\n"
+    "- その章の直前の清書で削った言い回しを、形を変えて戻さない。\n"
+    "- 現場音だけの段落を新しく立てない。会話の往復を増やして所作の代わりにしない。\n"
+)
+
+
+def _expression_mix_note(root: Path, repo_root: Path) -> str:
+    """表現ミックスが ON の作品だけ、深化で足す文の種類を口語で返す（計画 §11.2）。
+
+    どこを深めるか・どれだけ足すかには使わない。重み表は載せない。OFF・節なし・読めない設定は空。
+    """
+    meta = root / "_meta.md"
+    if not meta.is_file():
+        return ""
+    try:
+        import novel_expression_mix as mix
+    except ImportError:
+        return ""
+    try:
+        if not mix.mix_is_enabled(meta.read_text(encoding="utf-8")):
+            return ""
+        result = mix.resolve_mix(root, root=repo_root)
+    except (mix.MixError, OSError, ValueError):
+        return ""
+    if not result.enabled:
+        return ""
+    try:
+        _, catalog = mix.load_catalog(repo_root)
+    except (mix.MixError, OSError, ValueError):
+        catalog = {}
+
+    def label(category_id: str) -> str:
+        return str((catalog.get(category_id) or {}).get("label") or category_id)
+
+    high = [label(key) for key, band in result.bands.items() if band == "high" and key != "metaphor"]
+    mid = [label(key) for key, band in result.bands.items() if band == "mid" and key != "metaphor"]
+    low = [label(key) for key, band in result.bands.items() if band == "low"]
+    lines = ["", "表現ミックス（作品の _meta.md。状態 ON）:",
+             "- どこを深めるかは変えない。深める箇所では、次の種類の文を先に足す: "
+             + ("、".join(high) if high else "（高い種類なし。ふだんどおり）"),
+             "- 次の種類では足さない: " + ("、".join(low) if low else "（なし）"),
+             # 計画 §16.5: 高の種類だけで埋めて、中の内面・相手の反応を落とさない（138 第4章の試行）。
+             "- 中の種類" + (f"（{'、'.join(mid)}）" if mid else "")
+             + "は、その場面に要るなら足してよい。相手の反応と人物の迷いは、高の種類の文で置き換えない。",
+             "- 会話の往復を増やして所作の代わりにしない。現場音だけの段落を新しく立てない。比喩で字数を増やさない。"]
+    if result.interiority_capped:
+        lines.append("- 見せ方軸で内面を抑える作品なので、独白を足さない。")
+    elif getattr(result, "interiority_mark", None) in {"+", "++"} and result.bands.get("interiority") != "low":
+        lines.append("- 見せ方軸で内面を厚くする作品なので、内面の文は帯が中でも削らない。")
+    return "\n".join(lines) + "\n"
+
+
+def _deepen_start(target, plan, current_chars: int, *, blocked: bool):
+    """増量（全体の深化）を始めてよいかと、作業目標を決める（計画 §10.1）。
+
+    上限（今の字数 × 1.15）まで増やしても許容帯の下限（仕上がり目標 × 0.85 と床 × 0.9 の
+    大きい方）に届かない稿は始めない。作業目標は仕上がり目標 × 1.08 と上限の小さい方。
+    欠落 Beat があるときは、ここでは判定も上限もかけない。欠落を埋めたあとの字数で同じ規則を
+    当て直す（`length_adjust_impl` の `recap_after_fill`。計画 §15.2）。
+    """
+    if current_chars >= target.target_chars:
+        return target, []  # 減量はこの判定の対象外
+    if not blocked:
+        return target, []
+    reachable, cap, lower, working = length_rules.deepen_window(target, plan, current_chars)
+    if not reachable:
+        message = (f"DESIGN_DENSITY: {current_chars} chars can grow to {cap} "
+                   f"(+{length_rules.DEEPEN_MAX_GROWTH:.0%}) but the band lower is {lower}; "
+                   "do not deepen. Propose an instructed addition or child episodes "
+                   "(tools/design_density.py)")
+        raise BridgeError("DESIGN_DENSITY", message,
+                          refs={"chars": current_chars, "cap": cap, "lower": lower})
+    notes: list[str] = []
+    if working < target.target_chars:
+        notes.append(f"LENGTH_TARGET_CAPPED: work target {target.target_chars} capped to {working} "
+                     f"(+{length_rules.DEEPEN_MAX_GROWTH:.0%} of {current_chars})")
+        target = target.model_copy(update={"target_chars": working})
+    return target, notes
 
 
 def _measure_shortage(root, request, *, intent: str, target: int, chars: int, stop: bool,
@@ -597,6 +728,36 @@ def _marked_for_export(state):
         state.session.beat_plan, texts).rstrip("\n") + state.suffix)
 
 
+def _terminal_fingerprint(state) -> str:
+    """終端の結果の同一性。本文・状態・履歴と飛ばしたジョブの数・止めた理由が同じなら同じ終端。"""
+    return "|".join([
+        text_sha256(_marked_for_export(state)), state.status,
+        str(len(state.session.history)), str(len(state.skipped_jobs)), state.stop_reason or "",
+    ])
+
+
+def _terminal_export_done(dest, state) -> bool:
+    """終端の結果が書き出され、受け取られ、その版で検査まで済んでいるか。
+
+    新しい run（export_tracking）は、終端にしてから _export が検査まで終えたときに残す印
+    （terminal_export）で判定する。修復前の検査の report.json が同じ本文を指していても、
+    印が無ければ未了として書き出し直す（止めた理由・飛ばしたジョブを報告に載せるため）。
+    古い run は印を持たないので、report.json が最後の本文を検査しているかだけで見る。
+    """
+    report_path = dest / "report.json"
+    if not report_path.is_file():
+        return False
+    if state.export_tracking:
+        return state.terminal_export == _terminal_fingerprint(state)
+    if state.output_hash and _active_candidate_hash(state, dest) != state.output_hash:
+        return False
+    try:
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return report.get("target_text_sha256") == text_sha256(_marked_for_export(state))
+
+
 def _export(root, dest, request, state, repo_root, observations_path=None):
     marked = _marked_for_export(state)
     # Durable output reference permits recovery if receive/inspect is interrupted.
@@ -625,7 +786,7 @@ def _export(root, dest, request, state, repo_root, observations_path=None):
             atomic_write_text(observed, json.dumps(old, ensure_ascii=False, indent=2) + "\n")
     defer_c1 = state.status == "active"
     try:
-        return commands.inspect(
+        result = commands.inspect(
             root,
             scene_id=request.scene_id,
             run_id=request.run_id,
@@ -634,6 +795,11 @@ def _export(root, dest, request, state, repo_root, observations_path=None):
             repo_root=repo_root,
             defer_c1=defer_c1,
         )
+        if state.export_tracking and state.status != "active":
+            # 検査まで終えた終端だけに印を付ける。ここより前で止まれば repair_next が書き出し直す。
+            state.terminal_export = _terminal_fingerprint(state)
+            _save(dest, state)
+        return result
     except BridgeError:
         # Even invalid submitted evidence must not leave the previous success report visible.
         if observations_path is not None:
@@ -656,6 +822,11 @@ def repair_next(work_root: Path, *, scene_id: str, run_id: str,
     state = read_state(dest / "repair_state.json")
     _guard(root, dest, request, state, repo_root)
     if state.status in {"completed", "escalated"} and state.session.pending is None:
+        # A terminal result can be persisted before receive/inspect finishes.
+        # Resume export after interruption without issuing a new repair job.
+        if not _terminal_export_done(dest, state):
+            code, message = _export(root, dest, request, state, repo_root)
+            return code, f"repair {state.status}; {message}"
         return 0, f"repair already {state.status}: {dest}"
     result = _advance(dest, state)
     _journal(dest, request, JournalAction.REPAIR_NEXT,
@@ -686,6 +857,14 @@ def repair_submit(work_root: Path, *, scene_id: str, run_id: str,
         raise BridgeError("UNKNOWN_REF", f"candidate not found: {candidate}")
     text = candidate.read_text(encoding="utf-8") if candidate else ""
     pending = state.session.pending
+    slips: list[str] = []
+    if candidate is not None and pending is not None and pending.job_id == job_id and pending.beat_id:
+        original_text = state.session.working_texts.get(pending.beat_id, "")
+        try:
+            _, slip_text = _candidate_beat_text(state, pending, text)
+        except BridgeError:
+            slip_text = text
+        slips = _writer_slips(root, state, pending, original_text, slip_text)
     # 提出済みのジョブの再送は submit_result の同一結果判定に任せる（応答喪失からの復旧）。
     resent = any(item.job.job_id == job_id for item in state.session.history)
     if state.intent in {"length", "contract_fix"} and candidate is not None and not resent:
@@ -711,7 +890,8 @@ def repair_submit(work_root: Path, *, scene_id: str, run_id: str,
     _advance(dest, state)
     code, message = _export(root, dest, request, state, repo_root, observations_path)
     _journal(dest, request, JournalAction.REPAIR_SUBMIT, job_id)
-    return code, f"result recorded; repair {state.status}; {message}"
+    slip_note = ("; WRITER_SLIPS（補助。判定には使わない）: " + "、".join(slips)) if slips else ""
+    return code, f"result recorded; repair {state.status}; {message}{slip_note}"
 
 
 def _reanalyze_current(root, dest, request, state, repo_root):
@@ -836,7 +1016,7 @@ def repair_finish(work_root: Path, *, scene_id: str, run_id: str,
     length_met = True
     if state.session.length is not None:
         # 規定量調整は床に加えて許容帯にも入っていなければ完了にしない。
-        target = state.session.length.target
+        target = state.session.length.effective_target()
         bounds = resolve_bounds(target, plan)
         texts = _text_by_beat(analyzed.clean_text, plan, analyzed.spans)
         chars = measured_chars(target, plan, texts)
@@ -942,6 +1122,10 @@ def length_review(work_root: Path, *, scene_id: str, run_id: str, job_id: str,
         original, full,
         known_text=_length_known_text(root, state, events),
         names=canon_review.event_names(events))
+    slips = _writer_slips(root, state, pending, original, full)
+    newline = chr(10)
+    view = (view.rstrip(newline) + newline + "- 書き手の崩れ（読む前の目印）: "
+            + ("、".join(slips) or "なし") + newline)
     return 0, view
 
 
@@ -1065,7 +1249,7 @@ def _summary_text(root, dest, request, state, refined: dict[str, str] | None = N
         lines.append(f"- 字数（Beat 本文の合計）: 調整前 {before} → 増量後 {after} → 清書後 {polished}"
                      f"（清書で {trim:.1%} 削減、床 {plan.generation.chars_floor}）")
     if state.session.length is not None:
-        target = state.session.length.target
+        target = state.session.length.effective_target()
         bounds = resolve_bounds(target, plan)
         lines.append(f"- 増量の許容帯: {bounds.effective_lower}〜{bounds.upper_chars}")
         finish = finish_bounds(target, plan)
@@ -1077,11 +1261,14 @@ def _summary_text(root, dest, request, state, refined: dict[str, str] | None = N
                 polished = measured_chars(target, plan, refined)
                 if target.scope == "beat":
                     lines.append(f"- 対象 Beat {target.beat_id}: 清書後 {polished}字")
-                slack = math.floor(target.finish_chars * (1 - FINISH_SLACK))
-                if polished < slack:
+                status = length_rules.target_length_status(target.finish_chars, polished)
+                if status == "below":
                     lines.append(f"- REFINED_BELOW_FINISH: 清書後 {polished} が仕上がり目標 {target.finish_chars} を"
-                                 f" {FINISH_SLACK:.0%} より大きく割っている。増量へは戻らず、削りすぎた箇所を戻すか、"
-                                 "目標の見直しを相談する")
+                                 f" {length_rules.LENGTH_TOLERANCE:.0%} より大きく割っている。増量へは戻らず、"
+                                 "削りすぎた箇所を戻すか、指示加筆か目標の見直しを相談する")
+                elif status == "reported":
+                    lines.append(f"- LENGTH_REPORTED: 清書後 {polished} は仕上がり目標 {target.finish_chars} に"
+                                 f" {length_rules.LENGTH_REPORT_RATIO:.0%} を超えて足りない（完了は止めない。報告に一行）")
                 elif polished < finish[0]:
                     lines.append(f"- 仕上がり目標との差は誤差の範囲（{polished - target.finish_chars:+d}字）。合わせ直さない")
     if (refined is not None and state.session.length is not None
@@ -1090,11 +1277,14 @@ def _summary_text(root, dest, request, state, refined: dict[str, str] | None = N
         hint = next(beat.budget.chars_hint for beat in plan.beats if beat.id == target.beat_id)
         beat_chars_now = measured_chars(target, plan, refined)
         if beat_chars_now < hint:
-            lines.append(f"- REFINED_BELOW_FLOOR: 清書後の Beat {target.beat_id} が {beat_chars_now}字で、"
-                         f"Beat の床 {hint} を割っている。床はルールで守るため、保存の前に削りすぎた箇所を戻す")
-    if refined is not None and assembled_chars(plan, refined) < plan.generation.chars_floor:
-        lines.append(f"- REFINED_BELOW_FLOOR: 清書後 {assembled_chars(plan, refined)} が場面の床 "
-                     f"{plan.generation.chars_floor} を割っている。床はルールで守るため、保存の前に削りすぎた箇所を戻す")
+            # Beat の目安は記録だけ（完了は止めない）。場面の床は下で見る。
+            lines.append(f"- BEAT_BELOW_HINT: 清書後の Beat {target.beat_id} が {beat_chars_now}字で、"
+                         f"Beat の目安 {hint} に届かない（記録だけ）")
+    scene_floor = length_rules.effective_floor(plan.generation.chars_floor)
+    if refined is not None and assembled_chars(plan, refined) < scene_floor:
+        lines.append(f"- REFINED_BELOW_FLOOR: 清書後 {assembled_chars(plan, refined)} が場面の床の 9 割 "
+                     f"{scene_floor}（床 {plan.generation.chars_floor}）を割っている。床はルールで守るため、"
+                     "保存の前に削りすぎた箇所を戻す")
     lines.extend(["", "## 採用・棄却したジョブ"])
     for item in state.session.history:
         target = item.job.episode_id or item.job.beat_id or "scene"
@@ -1109,7 +1299,8 @@ def _summary_text(root, dest, request, state, refined: dict[str, str] | None = N
                                       "\n".join(refined.get(b.id, "") for b in plan.beats))
         lines.extend(["", "## 清書で消えた・書き換わった文"])
         lines.extend(f"- {item}" for item in trimmed.removed_sentences or ("なし",))
-    report = repeat_report([joined_before], ["\n".join(current.get(b.id, "") for b in plan.beats)])
+    report = repeat_report([joined_before], ["\n".join(current.get(b.id, "") for b in plan.beats)],
+                           allowed=state.session.allowed_repeats)
     lines.extend(["", "## 場面内で3回以上に増えた語句（10字）"])
     if report:
         for phrase, count_before, count_after in report:
