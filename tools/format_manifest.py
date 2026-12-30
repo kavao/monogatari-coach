@@ -352,18 +352,18 @@ _HEADING = re.compile(r"^[ \t]*(#{1,6})\s")
 
 def chapter_spans(lines: list[str]) -> list[tuple[int, int, int]]:
     """章番号、見出し行、終了行（含まない）。次の章は見出しが深くても別章。"""
-    spans = []
-    current = None
+    spans: list[tuple[int, int, int]] = []
+    current: tuple[int, int, int] | None = None  # 章番号、見出し行、見出しの深さ
     for i, line in enumerate(lines):
         chapter = _CHAPTER_HEAD.match(line)
         heading = _HEADING.match(line)
-        if current is not None and (chapter or (heading and len(heading[1]) <= level)):
-            spans.append((current, start, i))
+        if current is not None and (chapter or (heading and len(heading[1]) <= current[2])):
+            spans.append((current[0], current[1], i))
             current = None
         if chapter:
-            current, start, level = int(chapter[2]), i, len(chapter[1])
+            current = (int(chapter[2]), i, len(chapter[1]))
     if current is not None:
-        spans.append((current, start, len(lines)))
+        spans.append((current[0], current[1], len(lines)))
     return spans
 
 

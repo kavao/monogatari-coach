@@ -540,10 +540,10 @@ def _review_chapters(blocks: dict[int, str], profile: nfm.FormatProfile) -> list
         for number, body in sorted(blocks.items()):
             state = nfm.field_state(body, label, filler=profile.filler, aliases=profile.aliases)
             prefix = f"第{number}章 {label}"
-            if state != nfm.STATE_FILLED:
+            match = nfm.find_label_match(body, label, aliases=profile.aliases)
+            if match is None or state != nfm.STATE_FILLED:
                 notes.append(f"{prefix} " + ("欄なし" if state == nfm.STATE_MISSING else "未記入"))
                 continue
-            match = nfm.find_label_match(body, label, aliases=profile.aliases)
             value = match[1].strip()
             if value.startswith("対象外"):
                 if not re.fullmatch(r"対象外（[^（）]*[^\s（）][^（）]*）", value):
