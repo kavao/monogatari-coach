@@ -28,6 +28,7 @@
 3.5. episode/（エピソード技法・雛形）
    - [episode/README.md](episode/README.md) … general（型・職業・対話・設計診断）と common（恋愛・描写・抜粋）の入口。
    - general: [episode/general/episode_.md](episode/general/episode_.md)
+   - [動機の掘り下げ](episode/general/episode_motive_deepening.md) は動機の掘り下げ専用。ほかの工程では既定で読まない。
    - general（キャラクター・関係性）: [episode/general/episode_character.md](episode/general/episode_character.md) … 人物の描き分け（外見・性格・話し方）、バディー、乙女ゲーム心理、気安い関係を設計するとき。既定では読まない。
    - general（物語構造・ジャンル型）: [episode/general/episode_structure.md](episode/general/episode_structure.md) … 敵対する力・価値観の対立・軽重の混在などの構成原則、伝奇・村ホラー・なろう型の骨格を組むとき。既定では読まない。
    - general（世界観・職業・階層）: [episode/general/episode_world.md](episode/general/episode_world.md) … 奴隷の区分、貴族の使用人・商人・職人・ギルド・冒険者／狩人など、職業と階層の人物像を決めるとき。既定では読まない。

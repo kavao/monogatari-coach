@@ -868,3 +868,34 @@ def test_chapter_arrange_separates_consultation_and_approved_design() -> None:
     assert boundary.endswith("| A | — | — |")
     for rule in ("次章未設計", "合計3案", "別枠1案", "最大4案", "片側だけを動かさない", "novel_char_count.py"):
         assert rule in skill
+
+
+def test_motive_deepening_routes_and_stops_before_writing() -> None:
+    skills = ROOT / ".rulesync" / "skills"
+    for path in (RULES / "overview.md", skills / "friendly-entry" / "SKILL.md"):
+        routes = path.read_text(encoding="utf-8").splitlines()
+        row, = [line for line in routes if "プロットを深めたい" in line]
+        assert "novel-motive-deepen" in row
+        assert "因果検査" in row
+        assert "「深めて」" in row and "本文の深化" in row
+
+    skill = (skills / "novel-motive-deepen" / "SKILL.md").read_text(encoding="utf-8")
+    assert "episode_motive_deepening.md" in skill
+    first, second = skill.split("### 2. ")
+    second, apply = second.split("### 3. ")
+    for phase, marker, decision in (
+        (first, "**停止1**", "方向選択"),
+        (second, "**停止2**", "反映範囲の承認"),
+    ):
+        stop = phase.split(marker)[-1]
+        assert marker in phase and decision in stop
+        assert "作品ファイルは変更しない" in stop
+    assert "執筆済みの章に及ぶ案は設計も本文も変更せず" in apply
+
+    assert "`_how_to/` の同じ相対パスを優先" in skill
+    assert "一部でも本文がある章は執筆済み" in first
+    checks, edits = apply.split("1. 編集前に")
+    for guard in ("--advise edit", "novel_pending_work.py", "chapter_arrange", "beats.yaml"):
+        assert guard in checks
+    assert "反映を止める" in checks
+    assert "chapter_review" in edits
